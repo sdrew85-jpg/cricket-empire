@@ -146,21 +146,38 @@ jobs:
             node -e '
             const fs = require("node:fs");
             const crypto = require("node:crypto");
-            const part = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
-            const now = Math.floor(Date.now() / 1000);
-            const header = part({ alg: "ES256", kid: process.env.APP_STORE_CONNECT_API_KEY_ID, typ: "JWT" });
-            const payload = part({
-              iss: process.env.APP_STORE_CONNECT_ISSUER_ID,
-              iat: now,
-              exp: now + 15 * 60,
-              aud: "appstoreconnect-v1"
-            });
-            const unsigned = header + "." + payload;
-            const signature = crypto.sign("sha256", Buffer.from(unsigned), {
-              key: fs.readFileSync(process.env.API_KEY_PATH),
-              dsaEncoding: "ieee-p1363"
-            }).toString("base64url");
-            fs.writeFileSync(process.env.JWT_PATH, unsigned + "." + signature, { mode: 0o600 });
+            try {
+              const keyId = process.env.APP_STORE_CONNECT_API_KEY_ID;
+              const issuerId = process.env.APP_STORE_CONNECT_ISSUER_ID;
+              if (!keyId || !issuerId) throw new Error("App Store Connect key ID or issuer ID is missing.");
+              const pem = fs.readFileSync(process.env.API_KEY_PATH);
+              const key = crypto.createPrivateKey(pem);
+              if (key.asymmetricKeyType !== "ec" || key.asymmetricKeyDetails?.namedCurve !== "prime256v1") {
+                throw new Error("The configured App Store Connect key is not a P-256 EC private key.");
+              }
+              const part = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
+              const now = Math.floor(Date.now() / 1000);
+              const header = part({ alg: "ES256", kid: keyId, typ: "JWT" });
+              const payload = part({
+                iss: issuerId,
+                iat: now,
+                exp: now + 15 * 60,
+                aud: "appstoreconnect-v1"
+              });
+              const unsigned = header + "." + payload;
+              const signature = crypto.sign("sha256", Buffer.from(unsigned), {
+                key,
+                dsaEncoding: "ieee-p1363"
+              }).toString("base64url");
+              if (Buffer.from(signature, "base64url").length !== 64) {
+                throw new Error("App Store Connect token signature has an invalid length.");
+              }
+              fs.writeFileSync(process.env.JWT_PATH, unsigned + "." + signature, { mode: 0o600 });
+              console.log("Generated App Store Connect JWT using a validated P-256 key.");
+            } catch (error) {
+              console.error("Could not generate App Store Connect JWT:", error && error.message ? error.message : String(error));
+              process.exit(1);
+            }
             '
             JWT="$(cat "$JWT_PATH")"
             TRANSPORTER_PATH="$(xcrun --find iTMSTransporter)"
