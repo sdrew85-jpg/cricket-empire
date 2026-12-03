@@ -23,7 +23,7 @@ jobs:
 
   ios-testflight:
     macos:
-      xcode: 16.4.0
+      xcode: 26.6.0
     resource_class: m4pro.medium
     working_directory: ~/project
     steps:
