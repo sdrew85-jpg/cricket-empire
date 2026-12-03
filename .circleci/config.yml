@@ -139,17 +139,36 @@ jobs:
             set -euo pipefail
             mkdir -p "$HOME/.appstoreconnect/private_keys"
             API_KEY_PATH="$HOME/.appstoreconnect/private_keys/AuthKey_${APP_STORE_CONNECT_API_KEY_ID}.p8"
+            JWT_PATH="$HOME/app-store-connect.jwt"
             printf '%s' "$APP_STORE_CONNECT_API_KEY_P8_BASE64" | base64 --decode > "$API_KEY_PATH"
             chmod 600 "$API_KEY_PATH"
-            openssl pkey -in "$API_KEY_PATH" -noout
-            test -s "$API_KEY_PATH" || { echo "App Store Connect API key file was not created."; exit 1; }
-            export API_PRIVATE_KEYS_DIR="$HOME/.appstoreconnect/private_keys"
-            xcrun altool --upload-app \
-              --file ios-build/Cricket-Empire.ipa \
-              --type ios \
-              --api-key "$APP_STORE_CONNECT_API_KEY_ID" \
-              --api-issuer "$APP_STORE_CONNECT_ISSUER_ID" \
-              --verbose
+            export API_KEY_PATH JWT_PATH
+            node -e '
+            const fs = require("node:fs");
+            const crypto = require("node:crypto");
+            const part = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
+            const now = Math.floor(Date.now() / 1000);
+            const header = part({ alg: "ES256", kid: process.env.APP_STORE_CONNECT_API_KEY_ID, typ: "JWT" });
+            const payload = part({
+              iss: process.env.APP_STORE_CONNECT_ISSUER_ID,
+              iat: now,
+              exp: now + 15 * 60,
+              aud: "appstoreconnect-v1"
+            });
+            const unsigned = header + "." + payload;
+            const signature = crypto.sign("sha256", Buffer.from(unsigned), {
+              key: fs.readFileSync(process.env.API_KEY_PATH),
+              dsaEncoding: "ieee-p1363"
+            }).toString("base64url");
+            fs.writeFileSync(process.env.JWT_PATH, unsigned + "." + signature, { mode: 0o600 });
+            '
+            JWT="$(cat "$JWT_PATH")"
+            TRANSPORTER_PATH="$(xcrun --find iTMSTransporter)"
+            "$TRANSPORTER_PATH" -m upload \
+              -assetFile ios-build/Cricket-Empire.ipa \
+              -jwt "$JWT" \
+              -v eXtreme
+            rm -f "$JWT_PATH"
       - store_artifacts:
           path: ios-build/Cricket-Empire.ipa
           destination: Cricket-Empire-v0.9.9-IPA
