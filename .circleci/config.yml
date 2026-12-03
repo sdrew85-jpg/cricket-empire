@@ -144,15 +144,18 @@ jobs:
             node -e '
             const fs = require("node:fs");
             let value = (process.env.APP_STORE_CONNECT_API_KEY_P8_BASE64 || "").trim();
+            const begin = "-----BEGIN PRIVATE KEY-----";
+            const finish = "-----END PRIVATE KEY-----";
             let pem = "";
             for (let attempt = 0; attempt < 4 && value; attempt++) {
-              const match = value.match(/-----BEGIN PRIVATE KEY-----[\\s\\S]*?-----END PRIVATE KEY-----/);
-              if (match) {
-                pem = match[0].replace(/\\r/g, "").trim() + "\\n";
+              const keyStart = value.indexOf(begin);
+              const keyEnd = value.indexOf(finish, keyStart);
+              if (keyStart >= 0 && keyEnd > keyStart) {
+                pem = value.slice(keyStart, keyEnd + finish.length).split(String.fromCharCode(13)).join("") + String.fromCharCode(10);
                 break;
               }
               try {
-                value = Buffer.from(value.replace(/\\s/g, ""), "base64").toString("utf8").trim();
+                value = Buffer.from(value.replace(/\s/g, ""), "base64").toString("utf8").trim();
               } catch {
                 break;
               }
