@@ -140,12 +140,15 @@ jobs:
             mkdir -p "$HOME/.appstoreconnect/private_keys"
             API_KEY_PATH="$HOME/.appstoreconnect/private_keys/AuthKey_${APP_STORE_CONNECT_API_KEY_ID}.p8"
             printf '%s' "$APP_STORE_CONNECT_API_KEY_P8_BASE64" | base64 --decode > "$API_KEY_PATH"
+            chmod 600 "$API_KEY_PATH"
             openssl pkey -in "$API_KEY_PATH" -noout
+            test -s "$API_KEY_PATH" || { echo "App Store Connect API key file was not created."; exit 1; }
+            export API_PRIVATE_KEYS_DIR="$HOME/.appstoreconnect/private_keys"
             xcrun altool --upload-app \
               --file ios-build/Cricket-Empire.ipa \
               --type ios \
-              --apiKey "$APP_STORE_CONNECT_API_KEY_ID" \
-              --apiIssuer "$APP_STORE_CONNECT_ISSUER_ID" \
+              --api-key "$APP_STORE_CONNECT_API_KEY_ID" \
+              --api-issuer "$APP_STORE_CONNECT_ISSUER_ID" \
               --verbose
       - store_artifacts:
           path: ios-build/Cricket-Empire.ipa
