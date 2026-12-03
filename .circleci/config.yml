@@ -140,9 +140,30 @@ jobs:
             mkdir -p "$HOME/.appstoreconnect/private_keys"
             API_KEY_PATH="$HOME/.appstoreconnect/private_keys/AuthKey_${APP_STORE_CONNECT_API_KEY_ID}.p8"
             JWT_PATH="$HOME/app-store-connect.jwt"
-            printf '%s' "$APP_STORE_CONNECT_API_KEY_P8_BASE64" | base64 --decode > "$API_KEY_PATH"
-            chmod 600 "$API_KEY_PATH"
             export API_KEY_PATH JWT_PATH
+            node -e '
+            const fs = require("node:fs");
+            let value = (process.env.APP_STORE_CONNECT_API_KEY_P8_BASE64 || "").trim();
+            let pem = "";
+            for (let attempt = 0; attempt < 4 && value; attempt++) {
+              const match = value.match(/-----BEGIN PRIVATE KEY-----[\\s\\S]*?-----END PRIVATE KEY-----/);
+              if (match) {
+                pem = match[0].replace(/\\r/g, "").trim() + "\\n";
+                break;
+              }
+              try {
+                value = Buffer.from(value.replace(/\\s/g, ""), "base64").toString("utf8").trim();
+              } catch {
+                break;
+              }
+            }
+            if (!pem) {
+              console.error("App Store Connect key secret does not contain a readable PKCS#8 PEM key.");
+              process.exit(1);
+            }
+            fs.writeFileSync(process.env.API_KEY_PATH, pem, { mode: 0o600 });
+            console.log("Normalized App Store Connect private key from the configured secret.");
+            '
             node -e '
             const fs = require("node:fs");
             const crypto = require("node:crypto");
