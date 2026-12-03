@@ -143,19 +143,30 @@ jobs:
             export API_KEY_PATH JWT_PATH
             node -e '
             const fs = require("node:fs");
-            let value = (process.env.APP_STORE_CONNECT_API_KEY_P8_BASE64 || "").trim();
+            let value = process.env.APP_STORE_CONNECT_API_KEY_P8_BASE64 || "";
+            const slash = String.fromCharCode(92);
+            const lineFeed = String.fromCharCode(10);
+            const carriageReturn = String.fromCharCode(13);
+            const normalizeText = (text) => text
+              .split(slash + "r" + slash + "n").join(lineFeed)
+              .split(slash + "n").join(lineFeed)
+              .split(slash + "r").join(carriageReturn)
+              .split(String.fromCharCode(0)).join("")
+              .replace(String.fromCharCode(65279), "")
+              .trim();
             const begin = "-----BEGIN PRIVATE KEY-----";
             const finish = "-----END PRIVATE KEY-----";
             let pem = "";
             for (let attempt = 0; attempt < 4 && value; attempt++) {
+              value = normalizeText(value);
               const keyStart = value.indexOf(begin);
               const keyEnd = value.indexOf(finish, keyStart);
               if (keyStart >= 0 && keyEnd > keyStart) {
-                pem = value.slice(keyStart, keyEnd + finish.length).split(String.fromCharCode(13)).join("") + String.fromCharCode(10);
+                pem = value.slice(keyStart, keyEnd + finish.length).split(carriageReturn).join("") + lineFeed;
                 break;
               }
               try {
-                value = Buffer.from(value.replace(/\s/g, ""), "base64").toString("utf8").trim();
+                value = Buffer.from(value.replace(/\s/g, ""), "base64").toString("utf8");
               } catch {
                 break;
               }
