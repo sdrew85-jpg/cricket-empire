@@ -4,7 +4,7 @@ import * as E from './engine.mjs';
 import { newArcadeMatch } from './arcade.mjs';
 
 test('arcade validates teams, formats and difficulty', () => {
-  assert.throws(() => newArcadeMatch(0, 0), /different Sydney teams/);
+  assert.throws(() => newArcadeMatch(0, 0), /different teams/);
   assert.throws(() => newArcadeMatch(0, 1, 'bad'), /T20, ODI or First-class/);
   assert.throws(() => newArcadeMatch(0, 1, 'T20', 'Very hard'), /Easy, Standard or Hard/);
 });
@@ -24,3 +24,5 @@ test('arcade starts an isolated match, applies difficulty to the rival, and comp
   assert.equal(easy.active.innings.length, 2);
   assert.ok(easy.active.innings.every(i => Array.isArray(i.batting) && i.batting.length === 11 && Array.isArray(i.bowling)));
 });
+
+test('Arcade supports every competition tier and five-day international Tests',()=>{const grade=newArcadeMatch(0,1,'FC','Standard',77,'grade');assert.equal(grade.active.days,4);const state=newArcadeMatch(0,1,'T20','Standard',77,'state');assert.equal(state.teams.length,7);const world=newArcadeMatch(0,1,'FC','Standard',77,'world');assert.equal(world.active.days,5);assert.equal(world.active.innings[0].limit,2700);});

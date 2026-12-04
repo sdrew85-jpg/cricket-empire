@@ -7,6 +7,16 @@ export const COMPETITIONS = {
     teams:['Sydney East','Northern Beaches','Canterbury','Parramatta','Liverpool','Mascot','Redfern','Penrith','Hurstville','Blacktown'],
     shorts:['SYE','NBE','CAN','PAR','LIV','MAS','RED','PEN','HUR','BLK'],
   },
+  grade: {
+    name:'Grade Cricket',label:'Grade Cricket',venue:'Sydney Oval',
+    teams:['Sydney East','Northern Beachs','Canterbury','Parramatta','Liverpool','Mascot','Redfern','Penrith','Hurstville','Blacktown'],
+    shorts:['SYE','NBE','CAN','PAR','LIV','MAS','RED','PEN','HUR','BLK'],
+  },
+  state: {
+    name:'State Cricket',label:'State Cricket',venue:'State Grounds',
+    teams:['New South Wales','Victoria','Queensland','South Australia','Western Australia','Tasmania','ACT'],
+    shorts:['NSW','VIC','QLD','SA','WA','TAS','ACT'],
+  },
   empire: {
     name:'Empire League',label:'Empire League',venue:'Empire Oval',
     teams:['Harbour Falcons','Coastal Kings','Valley Vipers','Metro Comets','Highland Bears','River Wolves'],
@@ -24,4 +34,4 @@ export const COMPETITIONS = {
   },
 };
 export function competitionOf(s){return COMPETITIONS[s.competition||'empire'];}
-export function competitionTitle(s){if(s.competition==='world')return `World ${s.format==='FC'?'First-Class':s.format} Championship`;if(s.competition==='combined')return 'All Domestic Competitions';if(s.competition==='franchise')return 'Empire T20 Franchise League';if(s.competition!=='sydney')return s.format==='FC'?'Empire First-Class Championship':s.format==='ODI'?'Empire One-Day League':'Empire T20 League';return s.format==='FC'?'Sydney First-Class Championship':s.format==='ODI'?'Sydney One-Day Competition':'Sydney T20 Competition';}
+export function competitionTitle(s){if(s.competition==='world')return s.format==='FC'?'World Test Championship':s.format==='ODI'?'Cricket World Cup':'T20 World Cup';if(s.competition==='grade')return s.format==='FC'?'Sydney Grade 4-Day Championship':s.format==='ODI'?'Sydney Grade One-Day Cup':'Sydney Grade T20 Cup';if(s.competition==='state')return s.format==='FC'?'Australian State 4-Day Championship':s.format==='ODI'?'Australian State One-Day Cup':'Australian State T20 Cup';if(s.competition==='combined')return 'All Domestic Competitions';if(s.competition==='franchise')return 'Empire T20 Franchise League';if(s.competition!=='sydney')return s.format==='FC'?'Empire First-Class Championship':s.format==='ODI'?'Empire One-Day League':'Empire T20 League';return s.format==='FC'?'Sydney First-Class Championship':s.format==='ODI'?'Sydney One-Day Competition':'Sydney T20 Competition';}
