@@ -1,0 +1,24 @@
+# Cricket Empire update list
+
+## Implemented in this update
+
+- [x] Pick an XI for the match conditions and see why each player was selected.
+- [x] Choose the bowlers for your first two overs in the field.
+- [x] Save first-choice, rotation, and tricky-pitch lineups for each format.
+- [x] Review turning points and bowling plan results after a match.
+- [x] Follow the Grade Cricket promotion and relegation race.
+- [x] Compare three youth prospects and recruit one.
+- [x] Review expiring deals, renewal wage expectations, and positions that need cover.
+- [x] Assign up to three players to technique coaching or match practice. Any player can rest.
+- [x] Pick the XI from one squad list and confirm changes before the toss.
+- [x] Skip ahead to a wicket, drinks break, or end of a first-class session.
+- [x] Set aggression independently for the two batters at the crease.
+- [x] Queue a bowler and see their fatigue, rest, and remaining overs.
+- [x] Use batting hand and bowling style to choose a line and field.
+- [x] Review upcoming fixtures and recent workload before rotating the XI.
+- [x] Scout recruits over their next appearances before offering a contract.
+
+## Add ideas for a later update
+
+- [ ] **Feature** — What should players be able to do?
+- [ ] **Fix** — What feels confusing, slow, or broken?

@@ -51,3 +51,114 @@ test('custom field positions are saved and only apply to the manager’s field',
  assert.equal(E.fieldPositions(restored,'Balanced')[2].x,before.x-5);
  assert.deepEqual(E.fieldPositions(restored,'Balanced',false)[2],before);
 });
+
+test('condition-based lineups and opening bowlers survive save and take the opening overs',()=>{
+ const s=E.createCareer(0,42,'ALL'),f=s.fixtures.find(f=>f.home===s.team&&f.format==='T20');
+ const conditions=E.matchConditions(s,f,'Green');
+ const picks=E.conditionalSelection(s,'T20',conditions);
+ assert.equal(picks.length,11);
+ E.setFormatXI(s,'T20',picks.map(p=>p.index));
+ E.saveLineup(s,'T20','Rotation');
+ E.moveXI(s,0,1,'T20');
+ E.loadLineup(s,'T20','Rotation');
+ assert.deepEqual(E.teamXI(s,s.team,'T20'),picks.map(p=>p.index));
+ const [first,second]=picks.filter(p=>E.isBowler(p.player)).map(p=>p.player.id);
+ E.setOpeningBowler(s,f.id,0,first);
+ E.setOpeningBowler(s,f.id,1,second);
+ const restored=E.decode(E.encode(s));
+ E.startMatch(restored,restored.fixtures[f.id],true,'Green');
+ restored.active.toss=s.team;
+ E.chooseTossDecision(restored,'bowl');
+ const innings=restored.active.innings[0];
+ for(let ball=0;innings.balls<7&&ball<50;ball++)E.step(restored);
+ assert.equal(restored.active.players[s.team][innings.log.at(-1).bowler].id,first);
+ assert.equal(restored.active.players[s.team][innings.log[0].bowler].id,second);
+ assert.equal(innings.bowlingPlanResults.Balanced[0],7);
+});
+
+test('squad coaching, practice and rest apply once at the next managed fixture',()=>{
+ const s=E.createCareer(0,42,'T20'),f=s.fixtures[0];
+ const [coached,practice,resting]=E.teamXI(s).map(index=>s.teams[s.team].players[index]);
+ coached.bat=50;
+ coached.potential.bat=60;
+ resting.fatigue=35;
+ E.setSquadSession(s,coached.id,'bat');
+ E.setSquadSession(s,practice.id,'practice');
+ E.setSquadSession(s,resting.id,'rest');
+ s.squadTraining[coached.id].progress.bat=5;
+ const restored=E.decode(E.encode(s));
+ E.startMatch(restored,restored.fixtures[f.id],true);
+ const players=restored.teams[s.team].players;
+ assert.equal(players.find(p=>p.id===coached.id).bat,51);
+ assert.equal(players.find(p=>p.id===resting.id).fatigue,20);
+ assert.equal(restored.active.players[s.team].find(p=>p.id===practice.id).confidence,56);
+ E.startMatch(restored,restored.fixtures[f.id],true);
+ assert.equal(players.find(p=>p.id===coached.id).bat,51);
+ assert.equal(players.find(p=>p.id===resting.id).fatigue,20);
+});
+
+test('only three coaching or practice assignments fit, while rest remains available',()=>{
+ const s=E.createCareer(0,42,'T20');
+ const ids=s.teams[s.team].players.map(p=>p.id);
+ for(const id of ids.slice(0,3))E.setSquadSession(s,id,'bat');
+ assert.equal(E.squadTrainingPlacesUsed(s),3);
+ E.setSquadSession(s,ids[0],'practice');
+ assert.throws(()=>E.setSquadSession(s,ids[3],'bowl'),/places are filled/);
+ E.setSquadSession(s,ids[3],'rest');
+ E.setSquadSession(s,ids[0],'rest');
+ E.setSquadSession(s,ids[4],'field');
+ s.squadTraining[ids[5]]={session:'bowl',progress:{bowl:4}};
+ const restored=E.decode(E.encode(s));
+ assert.equal(E.squadTrainingPlacesUsed(restored),3);
+ assert.equal(restored.squadTraining[ids[3]].session,'rest');
+ assert.equal(restored.squadTraining[ids[5]].session,null);
+ assert.equal(restored.squadTraining[ids[5]].progress.bowl,4);
+});
+
+test('batters can use different approaches and quick play stops at a wicket or innings break',()=>{
+ const s=E.createCareer(0,42,'T20');
+ E.startMatch(s,s.fixtures[0],true);
+ s.active.toss=s.team;
+ E.chooseTossDecision(s,'bat');
+ const i=s.active.innings[0],players=s.active.players[s.team];
+ E.setBatterAggression(s,players[i.striker].id,'Aggressive');
+ E.setBatterAggression(s,players[i.non].id,'Defensive');
+ E.step(s);
+ assert.equal(i.log[0].tactics.batting,'Aggressive');
+ const first=i.wickets;
+ E.playUntil(s,'wicket');
+ assert.ok(i.done||i.wickets===first+1||s.active.injuries.length);
+});
+
+test('an eligible queued bowler takes the next over after save and restore',()=>{
+ const s=E.createCareer(0,42,'T20');
+ E.startMatch(s,s.fixtures[0],true);
+ s.active.toss=s.team;
+ E.chooseTossDecision(s,'bowl');
+ E.step(s);
+ const i=s.active.innings[0],pos=E.bowlingOptionsNextOver(s)[0].pos;
+ E.queueBowler(s,pos);
+ const restored=E.decode(E.encode(s)),inning=restored.active.innings[0];
+ for(let attempts=0;inning.balls<7&&attempts<50;attempts++)E.step(restored);
+ assert.equal(i.queuedBowler,pos);
+ assert.equal(inning.log[0].bowler,pos);
+ assert.equal(inning.queuedBowler,undefined);
+});
+
+test('watched transfer reports accumulate real appearances and narrow estimates',()=>{
+ const s=E.createCareer(0,21,'T20');
+ const f=s.fixtures.find(f=>[f.home,f.away].includes(s.team));
+ const opponent=s.teams[f.home===s.team?f.away:f.home];
+ const id=E.suggestedXI(s,opponent.id,'T20')[0],p=opponent.players[id];
+ p.listed=true;
+ const before=E.scoutingReport(s,p).ratings;
+ E.toggleRecruitWatch(s,p.id);
+ E.startMatch(s,s.fixtures[f.id]);
+ E.finish(s);
+ E.commit(s);
+ const restored=E.decode(E.encode(s));
+ const report=E.scoutingReport(restored,p);
+ assert.equal(report.observations.length,1);
+ assert.notDeepEqual(report.ratings,before);
+ assert.ok(E.selectionCalendar(restored).workload.some(line=>line.appearances===1));
+});

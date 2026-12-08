@@ -49,6 +49,24 @@ export function scoutYouth(s,role) {
  academy.prospect=player;
  academy.scoutedSeason=s.season;
 }
+export function scoutYouthShortlist(s,role){
+ scoutYouth(s,role);
+ const first=s.academy.prospect;
+ delete s.academy.prospect;
+ s.academy.shortlist=[first,...Array.from({length:2},()=>{
+  const player=generateAgent(s,role);
+  player.age=18;
+  for(const skill of ['bat','bowl','field'])player[skill]=Math.max(20,player[skill]-12);
+  return player;
+ })];
+}
+export function recruitYouthProspect(s,id){
+ if(s.active||s.phase!=='Pre-season'||s.academy.scoutedSeason!==s.season)throw Error('Choose a prospect during the scouting pre-season.');
+ const prospect=s.academy.shortlist?.find(player=>player.id===id);
+ if(!prospect)throw Error('Choose a player from the shortlist.');
+ s.academy.prospect=prospect;
+ delete s.academy.shortlist;
+}
 export function promoteYouth(s) {
  if(s.active||s.competition==='world'||s.phase!=='Pre-season')throw Error('Promote academy players during club pre-season.');
  const academy=setupDevelopment(s),player=academy.prospect,team=s.teams[s.team];
@@ -63,10 +81,70 @@ export function promoteYouth(s) {
 function contractDemandForYouth(player) {
  return Math.round(6000+(player.bat+player.bowl+player.field)*38);
 }
+export const SQUAD_SESSIONS={
+ bat:'Batting technique',bowl:'Bowling technique',field:'Fielding technique',
+ practice:'Match practice',rest:'Rest'
+};
+export const SQUAD_TRAINING_LIMIT=3;
+export function usesSquadTrainingPlace(session){
+ return session!=='rest'&&Object.hasOwn(SQUAD_SESSIONS,session);
+}
+function squadTrainingAssignments(s){
+ const ids=new Set(s.teams[s.team].players.map(player=>player.id));
+ return Object.entries(s.squadTraining||{}).filter(([id,plan])=>ids.has(id)&&usesSquadTrainingPlace(plan.session));
+}
+export function squadTrainingPlacesUsed(s){
+ return squadTrainingAssignments(s).length;
+}
+function enforceSquadTrainingLimit(s){
+ for(const [,plan] of squadTrainingAssignments(s).slice(SQUAD_TRAINING_LIMIT))plan.session=null;
+}
+export function setSquadSession(s,id,session){
+ if(s.active)throw Error('Finish the match before changing training.');
+ if(!s.teams[s.team].players.some(p=>p.id===id))throw Error('Choose a player from your squad.');
+ if(session!==null&&!Object.hasOwn(SQUAD_SESSIONS,session))throw Error('Choose a training session.');
+ const previous=s.squadTraining?.[id]?.session;
+ if(usesSquadTrainingPlace(session)&&!usesSquadTrainingPlace(previous)&&squadTrainingPlacesUsed(s)>=SQUAD_TRAINING_LIMIT){
+  throw Error('All training places are filled. Clear an assignment or switch a player to rest.');
+ }
+ s.squadTraining??={};
+ const plan=s.squadTraining[id]??={progress:{}};
+ plan.session=session;
+}
+function runSquadTraining(s,players){
+ enforceSquadTrainingLimit(s);
+ const boosted=[];
+ for(const p of players){
+  const plan=s.squadTraining?.[p.id],session=plan?.session;
+  if(!session)continue;
+  const fatigue=p.fatigue||0;
+  if(session==='rest'){
+   p.fatigue=Math.max(0,fatigue-15);
+   plan.last=`Rest recovered ${fatigue-p.fatigue}% fatigue.`;
+  }else if(p.injury?.matchesRemaining||fatigue>=65){
+   plan.last='Sat out training to recover.';
+  }else if(session==='practice'){
+   boosted.push(p.id);
+   p.fatigue=Math.min(100,fatigue+5);
+   plan.last='Match practice improved starting confidence.';
+  }else if(p[session]<p.potential[session]){
+   const increment=1+coachTrainingBonus(s.teams[s.team],session);
+   const progress=(plan.progress[session]||0)+increment;
+   const gain=Math.min(p.potential[session]-p[session],Math.floor(progress/6));
+   p[session]+=gain;
+   plan.progress[session]=progress%6;
+   p.fatigue=Math.min(100,fatigue+3);
+   plan.last=gain?`${SQUAD_SESSIONS[session]} improved by ${gain}.`:`Training progress ${plan.progress[session]}/6.`;
+  }else{
+   plan.last='At potential for this skill.';
+  }
+ }
+ return boosted;
+}
 export function setTraining(s,id,focus){if(s.active)throw Error('Finish the current match before setting academy training.');const academy=setupDevelopment(s),player=s.teams[s.team].players.find(p=>p.id===id);if(!player)throw Error('Choose a player from your team.');if(focus!==null&&!DEVELOPMENT_FOCUSES.includes(focus))throw Error('Choose batting, bowling or fielding training.');if(focus===null){delete academy.training[id];return;}if(!Object.hasOwn(academy.training,id)&&Object.keys(academy.training).length>=academy.level)throw Error(`Your academy has ${academy.level} training place${academy.level===1?'':'s'} this season. Upgrade it for more places.`);academy.training[id]=focus;}
 export function setBattingPosition(s,id,position){return setPlayerPosition(s,id,position);}
 export function upgradeAcademy(s){if(s.active)throw Error('Finish the current match before upgrading the academy.');if(s.phase!=='Pre-season')throw Error('Academy upgrades are available before a new season.');const academy=setupDevelopment(s);if(academy.level>=5)throw Error('Your academy is already at its highest level.');const cost=academy.level;if(academy.tokens<cost)throw Error(`You need ${cost} academy token${cost===1?'':'s'}; you have ${academy.tokens}.`);academy.tokens-=cost;academy.level++;}
-function developSeason(s,seasonStats){const academy=setupDevelopment(s),retirements=[];if(academy.prospect){const p=academy.prospect;p.age++;for(const skill of ['bat','bowl','field'])p[skill]=Math.min(p.potential[skill],p[skill]+academy.level);}const performances=new Map(seasonStats.map(p=>[p.id,p]));for(const team of s.teams){let aiTrainee=null;if(team.id!==s.team){aiTrainee=team.players.filter(p=>p.age<30).sort((a,b)=>Math.max(b.potential.bat-b.bat,b.potential.bowl-b.bowl,b.potential.field-b.field)-Math.max(a.potential.bat-a.bat,a.potential.bowl-a.bowl,a.potential.field-a.field))[0];}for(const p of [...team.players]){const focus=team.id===s.team?academy.training[p.id]:p===aiTrainee?['bat','bowl','field'].sort((a,b)=>(p.potential[b]-p[b])-(p.potential[a]-p[a]))[0]:null;if(focus&&p[focus]<p.potential[focus]){const staffBonus=team.id===s.team?coachTrainingBonus(team,focus)+(team.club?.staff?.['Fitness coach']?.rating>=85?1:0):0,facilityBonus=team.id===s.team?Math.floor(((team.club?.facilities?.training||1)-1)/2):0;p[focus]=Math.min(p.potential[focus],p[focus]+(team.id===s.team?2+Math.floor(academy.level/2)+staffBonus+facilityBonus:1));}const performance=performances.get(p.id);if(p.age<=24&&performance){const experience=[['bat',performance.balls/60],['bowl',performance.wickets/5],['field',((performance.catches||0)+(performance.runouts||0))/5]].sort((a,b)=>b[1]-a[1])[0];if(experience[1]>=1){const skill=experience[0];p[skill]=Math.min(p.potential[skill],p[skill]+1);}}if(team.id===s.team&&team.captain===p.id){p.leadership=Math.min(100,p.leadership+(team.club?.staff?.['Assistant coach']?.rating>=80?2:1));p.tacticalAwareness=Math.min(100,p.tacticalAwareness+(team.club?.staff?.['Assistant coach']?.rating>=90?2:1));}p.age++;if(p.age>34)for(const key of ['bat','bowl','field'])if(p[key]>30)p[key]--;if(p.age>=38){const index=team.players.indexOf(p),replacement=generateAgent(s,p.role);replacement.age=18+s.nextPlayerId%4;replacement.potential=Object.fromEntries(['bat','bowl','field'].map(key=>[key,Math.min(100,replacement[key]+12+s.nextPlayerId%8)]));replacement.contract=makeContract(replacement,s.season+1,s.competition==='world'?2:3);replacement.wage=contractDemandForYouth(replacement);team.players[index]=replacement;if(team.captain===p.id)team.captain=replacement.id;if(team.viceCaptain===p.id)team.viceCaptain=replacement.id;for(const squad of Object.values(team.formatSquads||{})){if(squad.captain===p.id)squad.captain=replacement.id;if(squad.viceCaptain===p.id)squad.viceCaptain=replacement.id;}retirements.push({name:p.name,role:p.role,age:p.age,team:team.name,replacement:replacement.name});}}}academy.tokens++;academy.training={};setupDevelopment(s);return retirements;}
+function developSeason(s,seasonStats){const academy=setupDevelopment(s),retirements=[];delete academy.shortlist;if(academy.prospect){const p=academy.prospect;p.age++;for(const skill of ['bat','bowl','field'])p[skill]=Math.min(p.potential[skill],p[skill]+academy.level);}const performances=new Map(seasonStats.map(p=>[p.id,p]));for(const team of s.teams){let aiTrainee=null;if(team.id!==s.team){aiTrainee=team.players.filter(p=>p.age<30).sort((a,b)=>Math.max(b.potential.bat-b.bat,b.potential.bowl-b.bowl,b.potential.field-b.field)-Math.max(a.potential.bat-a.bat,a.potential.bowl-a.bowl,a.potential.field-a.field))[0];}for(const p of [...team.players]){const focus=team.id===s.team?academy.training[p.id]:p===aiTrainee?['bat','bowl','field'].sort((a,b)=>(p.potential[b]-p[b])-(p.potential[a]-p[a]))[0]:null;if(focus&&p[focus]<p.potential[focus]){const staffBonus=team.id===s.team?coachTrainingBonus(team,focus)+(team.club?.staff?.['Fitness coach']?.rating>=85?1:0):0,facilityBonus=team.id===s.team?Math.floor(((team.club?.facilities?.training||1)-1)/2):0;p[focus]=Math.min(p.potential[focus],p[focus]+(team.id===s.team?2+Math.floor(academy.level/2)+staffBonus+facilityBonus:1));}const performance=performances.get(p.id);if(p.age<=24&&performance){const experience=[['bat',performance.balls/60],['bowl',performance.wickets/5],['field',((performance.catches||0)+(performance.runouts||0))/5]].sort((a,b)=>b[1]-a[1])[0];if(experience[1]>=1){const skill=experience[0];p[skill]=Math.min(p.potential[skill],p[skill]+1);}}if(team.id===s.team&&team.captain===p.id){p.leadership=Math.min(100,p.leadership+(team.club?.staff?.['Assistant coach']?.rating>=80?2:1));p.tacticalAwareness=Math.min(100,p.tacticalAwareness+(team.club?.staff?.['Assistant coach']?.rating>=90?2:1));}p.age++;if(p.age>34)for(const key of ['bat','bowl','field'])if(p[key]>30)p[key]--;if(p.age>=38){const index=team.players.indexOf(p),replacement=generateAgent(s,p.role);replacement.age=18+s.nextPlayerId%4;replacement.potential=Object.fromEntries(['bat','bowl','field'].map(key=>[key,Math.min(100,replacement[key]+12+s.nextPlayerId%8)]));replacement.contract=makeContract(replacement,s.season+1,s.competition==='world'?2:3);replacement.wage=contractDemandForYouth(replacement);team.players[index]=replacement;if(team.captain===p.id)team.captain=replacement.id;if(team.viceCaptain===p.id)team.viceCaptain=replacement.id;for(const squad of Object.values(team.formatSquads||{})){if(squad.captain===p.id)squad.captain=replacement.id;if(squad.viceCaptain===p.id)squad.viceCaptain=replacement.id;}retirements.push({name:p.name,role:p.role,age:p.age,team:team.name,replacement:replacement.name});}}}academy.tokens++;academy.training={};setupDevelopment(s);return retirements;}
 export function makeFixtures(season=1,teamCount=6){if(!Number.isInteger(teamCount)||teamCount<4)throw Error("At least four clubs are required");const fixtures=[],bye=teamCount%2?teamCount:-1,size=teamCount+(teamCount%2);let a=Array.from({length:size},(_,n)=>n);for(let r=1;r<size;r++){for(let j=0;j<size/2;j++){let pair=[a[j],a[size-1-j]];if(pair.includes(bye))continue;if(season%2===0)pair.reverse();fixtures.push({id:fixtures.length,round:r,home:pair[0],away:pair[1],stage:'League'});}a=[a[0],a[size-1],...a.slice(1,size-1)];}return fixtures;}
 export function competitionKeys(s){const keys=s.competition==='combined'?(s.competitions||['sydney','empire','franchise']):[s.competition||'empire'];return s.competition==='combined'&&s.formatMode!=='ALL'&&s.format!=='T20'?keys.filter(key=>key!=='franchise'):keys;}
 export function careerCompetition(s){return s.competition==='combined'?(s.teams[s.team]?.competition||'sydney'):s.competition||'empire';}
@@ -101,7 +179,7 @@ export function assessMatchConditions(conditions) {
 }
 function newInnings(s,bat,bowl,limit=null,target=null){const f=formatOf(s),format=s.format||'T20',matchLimit=f.overs?f.overs*6:(s.competition==='world'?2700:2160);return {...innings(bat,bowl,limit??matchLimit,target),format,ball:{type:format==='FC'?'red':'white',age:0,changes:0}};}
 export function bowlerLimit(s,i=s.active?.innings.at(-1)){return i?.limit===6?6:(formatOf(s).bowlerOvers??Infinity)*6;}
-export function startMatch(s,f,deferUserToss=false,pitchPrep='Balanced',training='balanced'){if(s.active) return;if(s.phase==='Pre-season')throw Error('Finish recruitment and begin the season first.');if(!f||f.result)throw Error('Choose an unplayed fixture.');const matchFormat=f.format||s.format||'T20';if((s.calendarMode?f.calendarRound:f.round)!==currentRound(s,f.competition||s.competition,matchFormat))throw Error(s.calendarMode?'Complete the earlier calendar matchday first.':'Finish the earlier matchday in this competition and format first.');for(const id of [f.home,f.away])if(!validateXI({...s.teams[id],xi:teamXI(s,id,matchFormat)}))throw Error('Select a valid XI with a keeper and five bowling options.');s.format=matchFormat;const teams=[f.home,f.away],lineups=matchLineups(s,teams,matchFormat),conditions=matchConditions(s,{...f,format:matchFormat},pitchPrep),toss=deferUserToss?null:(rng(s)<.5?f.home:f.away);s.active={format:matchFormat,competition:f.competition||s.competition,days:matchFormat==='FC'?((f.competition||s.competition)==='world'?5:4):null,training,fixture:f.id,home:f.home,away:f.away,toss,tossCall:null,tossDecision:deferUserToss?null:'bat',conditions,injuries:[],innings:[],result:null,superOver:0,players:matchPlayers(s,lineups,teams),lineups};if(training!=='balanced'){for(const player of s.active.players[s.team]||[]){if(training==='recovery')player.fatigue=Math.max(0,(player.fatigue||0)-10);else if(['bat','bowl','field'].includes(training))player[training]=Math.min(99,(player[training]||0)+2);}}if(!deferUserToss)beginTossInnings(s,s.active.tossDecision);}
+export function startMatch(s,f,deferUserToss=false,pitchPrep='Balanced',training='balanced'){if(s.active) return;if(s.phase==='Pre-season')throw Error('Finish recruitment and begin the season first.');if(!f||f.result)throw Error('Choose an unplayed fixture.');const matchFormat=f.format||s.format||'T20';if((s.calendarMode?f.calendarRound:f.round)!==currentRound(s,f.competition||s.competition,matchFormat))throw Error(s.calendarMode?'Complete the earlier calendar matchday first.':'Finish the earlier matchday in this competition and format first.');for(const id of [f.home,f.away])if(!validateXI({...s.teams[id],xi:teamXI(s,id,matchFormat)}))throw Error('Select a valid XI with a keeper and five bowling options.');s.format=matchFormat;const teams=[f.home,f.away],practice=teams.includes(s.team)&&s.squadTraining?runSquadTraining(s,s.teams[s.team].players):[],lineups=matchLineups(s,teams,matchFormat),conditions=matchConditions(s,{...f,format:matchFormat},pitchPrep),toss=deferUserToss?null:(rng(s)<.5?f.home:f.away);s.active={format:matchFormat,competition:f.competition||s.competition,days:matchFormat==='FC'?((f.competition||s.competition)==='world'?5:4):null,training,fixture:f.id,home:f.home,away:f.away,toss,tossCall:null,tossDecision:deferUserToss?null:'bat',conditions,injuries:[],innings:[],result:null,superOver:0,players:matchPlayers(s,lineups,teams),lineups};for(const p of s.active.players[s.team]||[])if(practice.includes(p.id))p.confidence=Math.min(100,p.confidence+6);if(s.openingPlan?.fixture===f.id&&s.openingPlan.season===s.season)s.active.openingBowlers=[...s.openingPlan.bowlers];if(teams.includes(s.team)&&training!=='balanced'){for(const player of s.active.players[s.team]||[]){if(training==='recovery')player.fatigue=Math.max(0,(player.fatigue||0)-10);else if(['bat','bowl','field'].includes(training))player[training]=Math.min(99,(player[training]||0)+2);}}if(!deferUserToss)beginTossInnings(s,s.active.tossDecision);}
 export function chooseTossCall(s,call){const m=s.active;if(!m||m.toss!==null||m.tossDecision!==null||!['heads','tails'].includes(call))throw Error('Choose heads or tails before the toss.');const landed=rng(s)<.5?'heads':'tails';m.tossCall=call;m.coinResult=landed;m.toss=landed===call?s.team:(m.home===s.team?m.away:m.home);if(m.toss!==s.team){const pitch=m.conditions?.pitch,decision=pitch==='Green'||pitch==='Slow'?'bowl':'bat';beginTossInnings(s,decision);}return {won:m.toss===s.team,call,landed,decision:m.tossDecision};}
 function beginTossInnings(s,decision){const m=s.active;if(!m||m.innings.length||!['bat','bowl'].includes(decision))throw Error('Choose bat or bowl after winning the toss.');m.tossDecision=decision;const bat=decision==='bat'?m.toss:(m.toss===m.home?m.away:m.home);m.innings.push(newInnings(s,bat,bat===m.home?m.away:m.home));}
 export function chooseTossDecision(s,decision){const m=s.active;if(!m||m.toss!==s.team||m.tossDecision!==null)throw Error('There is no toss decision waiting for your team.');beginTossInnings(s,decision);}
@@ -119,7 +197,49 @@ function calculateTeamMorale(s,teamId=s.team,format=s.viewFormat||s.format||'T20
 export function teamMorale(s,teamId=s.team,format=s.viewFormat||s.format||'T20'){return calculateTeamMorale(s,teamId,format);}
 function selectionScores(s,teamId,format){const t=s.teams[teamId],morale=calculateTeamMorale(s,teamId,format),form=new Map(t.players.map(p=>{const matches=recentForm(s,teamId,p.id,format,5),appearances=Math.max(1,matches.length),runs=matches.reduce((n,x)=>n+x.runs,0),wickets=matches.reduce((n,x)=>n+x.wickets,0),conceded=matches.reduce((n,x)=>n+x.conceded,0),balls=matches.reduce((n,x)=>n+x.balls,0),confidence=matches.length?Math.max(20,Math.min(80,Math.round(50+matches.reduce((sum,m)=>sum+(m.result==='W'?10:m.result==='D'?3:-7),0)/matches.length))):50;return [p.id,{matches,runs,wickets,confidence,morale,batBoost:Math.min(6,runs/appearances/12),bowlBoost:Math.min(6,wickets/appearances*3)-Math.min(3,balls?Math.max(0,conceded*6/balls-7)*.5:0)}];}));return t.players.map((p,index)=>{const f=form.get(p.id),workloadPenalty=Math.round((p.fatigue||0)*.12)+(p.injury?.matchesRemaining?12:0),bat=p.bat+f.batBoost-workloadPenalty,bowl=p.bowl+f.bowlBoost-workloadPenalty;return {p,index,form:f,bat,bowl,keeper:p.bat+p.field*.15+f.batBoost-workloadPenalty};});}
 export function playerConfidence(s,teamId,playerId,format=s.viewFormat||s.format||'T20'){return selectionScores(s,teamId,format).find(x=>x.p.id===playerId)?.form.confidence??50;}
-export function suggestedXI(s,teamId=s.team,format=s.viewFormat||s.format||'T20'){const ranked=selectionScores(s,teamId,format),keeper=ranked.filter(x=>x.p.role==='Keeper').sort((a,b)=>b.keeper-a.keeper||a.index-b.index)[0],bowlers=ranked.filter(x=>isBowler(x.p)).sort((a,b)=>b.bowl-a.bowl||a.index-b.index).slice(0,5);if(!keeper||bowlers.length<5)return [];const used=new Set([keeper.index,...bowlers.map(x=>x.index)]),batters=ranked.filter(x=>!used.has(x.index)).sort((a,b)=>b.bat-a.bat||a.index-b.index).slice(0,5);return [...batters,{...keeper,slot:'keeper'},...bowlers.map(x=>({...x,slot:'bowling'}))].sort((a,b)=>(a.p.preferredPosition??12)-(b.p.preferredPosition??12)||b.bat-a.bat).map(x=>x.index);}
+export function suggestedXI(s,teamId=s.team,format=s.viewFormat||s.format||'T20',conditions=null){const ranked=selectionScores(s,teamId,format);if(conditions){for(const choice of ranked){
+ const {p}=choice, movement=conditions.pitch==='Green'||['Overcast','Humid'].includes(conditions.weather);
+ if(movement)choice.bowl+=(p.bowl-50)*.16;
+ if(conditions.weather==='Hot')choice.bowl-=(p.fatigue||0)*.25;
+ if(conditions.pitch==='Slow'||conditions.outfield==='Slow')choice.bat+=((p.composure||50)-50)*.3;
+ }}
+ const keeper=ranked.filter(x=>x.p.role==='Keeper').sort((a,b)=>b.keeper-a.keeper||a.index-b.index)[0],bowlers=ranked.filter(x=>isBowler(x.p)).sort((a,b)=>b.bowl-a.bowl||a.index-b.index).slice(0,5);if(!keeper||bowlers.length<5)return [];const used=new Set([keeper.index,...bowlers.map(x=>x.index)]),batters=ranked.filter(x=>!used.has(x.index)).sort((a,b)=>b.bat-a.bat||a.index-b.index).slice(0,5);return [...batters,{...keeper,slot:'keeper'},...bowlers.map(x=>({...x,slot:'bowling'}))].sort((a,b)=>(a.p.preferredPosition??12)-(b.p.preferredPosition??12)||b.bat-a.bat).map(x=>x.index);}
+export function conditionalSelection(s,format,conditions){
+ const xi=suggestedXI(s,s.team,format,conditions),team=s.teams[s.team];
+ return xi.map(index=>{
+  const player=team.players[index];
+  const reason=player.role==='Keeper'?'Wicketkeeping cover':isBowler(player)?
+   conditions.weather==='Hot'?`Bowling cover · ${player.fatigue||0}% fatigue`:`Bowling cover · rating ${player.bowl}`:
+   conditions.pitch==='Slow'||conditions.outfield==='Slow'?`Batting composure · ${player.composure}`:`Batting depth · rating ${player.bat}`;
+  return {index,player,reason};
+ });
+}
+export const LINEUP_SLOTS=['First choice','Rotation','Tricky pitch'];
+export function saveLineup(s,format,slot){
+ if(s.active||!FORMATS[format]||!LINEUP_SLOTS.includes(slot))throw Error('Choose a lineup slot before the match.');
+ const team=s.teams[s.team],xi=teamXI(s,s.team,format);
+ if(!validateXI({...team,xi}))throw Error('Select a valid XI before saving.');
+ s.savedLineups??={};
+ s.savedLineups[format]??={};
+ s.savedLineups[format][slot]=xi.map(index=>team.players[index].id);
+}
+export function loadLineup(s,format,slot){
+ const team=s.teams[s.team],ids=s.savedLineups?.[format]?.[slot];
+ if(!ids)throw Error('Save an XI in this slot first.');
+ const xi=ids.map(id=>team.players.findIndex(p=>p.id===id));
+ if(xi.includes(-1))throw Error('A saved player has left the club. Update the XI and save this slot again.');
+ setFormatXI(s,format,xi);
+}
+export function setOpeningBowler(s,fixtureId,slot,id){
+ const fixture=s.fixtures.find(f=>f.id===fixtureId);
+ if(s.active||!fixture||fixture.result||![fixture.home,fixture.away].includes(s.team)||![0,1].includes(slot))throw Error('Choose an opening bowler before the match.');
+ const team=s.teams[s.team],xi=teamXI(s,s.team,fixture.format||s.format);
+ if(!xi.some(index=>team.players[index]?.id===id&&isBowler(team.players[index])))throw Error('Choose a bowler in your XI.');
+ if(s.openingPlan?.fixture!==fixtureId||s.openingPlan.season!==s.season)s.openingPlan={fixture:fixtureId,season:s.season,bowlers:[null,null]};
+ const bowlers=s.openingPlan.bowlers;
+ if(bowlers[1-slot]===id)bowlers[1-slot]=bowlers[slot];
+ bowlers[slot]=id;
+}
 export function selectionInsight(s,teamId,playerId,format=s.viewFormat||s.format||'T20'){const t=s.teams[teamId],ranked=selectionScores(s,teamId,format),index=t.players.findIndex(p=>p.id===playerId),p=t.players[index],xi=teamXI(s,teamId,format),suggested=suggestedXI(s,teamId,format),form=ranked[index]?.form;if(!p)return null;const selected=xi.includes(index),recommended=suggested.includes(index),reason=p.role==='Keeper'?'wicketkeeper cover':isBowler(p)?'bowling depth':'batting depth';return {selected,recommended,reason,form};}
 export function applyBall(i,e){if(i.done)return;const bowler=e.bowler??(6+Math.floor(i.balls/6)%5),b=i.batting[i.striker],bo=i.bowling[bowler];const wide=e.type==='wd',nb=e.type==='nb',legal=!wide&&!nb,extra=e.type==='b'||e.type==='lb';let r=e.runs||0; i.fielding??=Array.from({length:11},()=>({catches:0,runouts:0,saved:0,drops:0}));i.ball??={type:i.format==='FC'?'red':'white',age:0,changes:0};
  // Only completed runs before a winning single count; boundary allowances stand.
@@ -171,8 +291,65 @@ export function moveFielder(s,preset,index,dx,dy) {
 }
 export function setFieldPreset(s,value){const mapped={Aggressive:'Attacking',Attacking:'Attacking',Powerplay:'Powerplay',Balanced:'Balanced',Defensive:'Defensive',Boundary:'Boundary'}[value];if(!mapped)throw Error('Choose Aggressive, Balanced or Defensive field placement.');setTactic(s,'fielding',mapped);}
 export function chaseForecast(i){if(!i?.target||i.done)return null;const ballsLeft=Math.max(0,(i.limit||0)-(i.balls||0)),runsNeeded=Math.max(0,i.target-(i.runs||0)),currentRate=i.balls?(i.runs*6/i.balls):0,requiredRate=ballsLeft?runsNeeded*6/ballsLeft:Infinity,projected=Math.round((i.runs||0)+(currentRate*(ballsLeft/6)));const difficulty=ballsLeft?runsNeeded/Math.max(1,ballsLeft/6):runsNeeded?99:0;const wicketFactor=Math.max(.25,1-(i.wickets||0)*.065),probability=Math.round(Math.max(1,Math.min(99,(50+(projected-i.target)*1.5)*wicketFactor)));return {runsNeeded,ballsLeft,currentRate,requiredRate,projected,probability};}
+export const BATTER_AGGRESSION=['Defensive','Balanced','Aggressive'];
+export function setBatterAggression(s,id,value){
+ const match=s.active,inning=match?.innings.at(-1);
+ if(!inning||match.result||match.spectator||inning.bat!==s.team||
+    ![inning.striker,inning.non].some(pos=>match.players[s.team][pos]?.id===id))throw Error('Choose one of your batters at the crease.');
+ if(value!==null&&!BATTER_AGGRESSION.includes(value))throw Error('Choose a valid batting approach.');
+ match.batterAggression??={};
+ if(value===null)delete match.batterAggression[id];
+ else match.batterAggression[id]=value;
+}
+export function cricketTraits(player){
+ const hash=stableHash(player.id);
+ const hand=hash%4===0?'Left':'Right';
+ const style=isBowler(player)?['Fast','Swing','Finger spin','Wrist spin'][Math.floor(hash/8)%4]:null;
+ return {hand,style};
+}
+export function bowlingMatchup(batter,bowler,conditions={}){
+ const {hand}=cricketTraits(batter),{style,hand:arm}=cricketTraits(bowler);
+ const spin=style?.includes('spin');
+ const surface=spin&&['Dry','Slow'].includes(conditions.pitch)||
+  !spin&&style&& (conditions.pitch==='Green'||['Humid','Overcast'].includes(conditions.weather));
+ const turnsAway=spin&&(style==='Finger spin'?hand!==arm:hand===arm);
+ return {hand,style,arm,surface,turnsAway,
+   line:turnsAway||style==='Swing'?'Outside off':'Top of off',
+   field:surface||turnsAway?'Attacking':'Balanced'};
+}
+export function bowlingOptionsNextOver(s){
+ const i=s.active?.innings.at(-1);
+ if(!i||i.bowl!==s.team||s.active.result||s.active.spectator)return [];
+ if(!i.overDeliveries&&i.balls%6===0)return eligibleBowlers(s);
+ const current=i.selectedBowler;
+ return (s.active.players[i.bowl]||[]).map((player,pos)=>({player,pos}))
+   .filter(({player,pos})=>pos!==current&&isBowler(player)&&!player.injury?.inMatch&&i.bowling[pos].balls<bowlerLimit(s,i));
+}
+export function queueBowler(s,pos){
+ const i=s.active?.innings.at(-1);
+ if(!bowlingOptionsNextOver(s).some(option=>option.pos===pos))throw Error('Choose an available bowler for the next over.');
+ if(!i.overDeliveries&&i.balls%6===0){
+  selectBowler(s,pos);
+ }else i.queuedBowler=pos;
+}
+export function playUntil(s,stop){
+ const match=s.active,inning=match?.innings.at(-1);
+ if(!inning||match.result||!['wicket','drinks','session'].includes(stop))return;
+ const startWickets=inning.wickets;
+ const interval=s.format==='FC'?(stop==='session'?180:90):s.format==='ODI'?90:60;
+ const initial=stop==='session'?matchBalls(match):inning.balls;
+ const target=(Math.floor(initial/interval)+1)*interval;
+ for(let attempt=0;attempt<5000;attempt++){
+  const injuries=match.injuries?.length||0;
+  step(s);
+  const balls=stop==='session'?matchBalls(match):inning.balls;
+  if(match.result||match.innings.at(-1)!==inning||(match.injuries?.length||0)>injuries)return;
+  if(stop==='wicket'?inning.wickets>startWickets:balls>=target)return;
+  if(s.format==='FC'&&inning.bowl===s.team&&inning.ball?.age>=480&&inning.balls%6===0&&!inning.overDeliveries)return;
+ }
+}
 export function eligibleBowlers(s){const i=s.active?.innings.at(-1);if(!i||i.done)return [];const lineup=s.active.lineups?.[i.bowl]||s.teams[i.bowl].xi;const prev=i.lastBowler;return lineup.map((id,pos)=>({id,pos,player:s.active.players?.[i.bowl]?.[pos]||s.teams[i.bowl].players[id]})).filter(x=>(x.player.role==='Bowler'||x.player.role==='All-rounder')&&!x.player.injury?.inMatch&&i.bowling[x.pos].balls<bowlerLimit(s,i)&&x.pos!==prev);}
-export function selectBowler(s,pos){const i=s.active?.innings.at(-1);if(!i||s.active.result||i.bowl!==s.team)throw Error('Select a bowler when your team is bowling.');if(i.balls%6!==0||i.overDeliveries)throw Error('Change the bowler between overs.');if(!eligibleBowlers(s).some(x=>x.pos===pos))throw Error('Bowler unavailable: check consecutive overs and the format bowling limit.');i.selectedBowler=pos;}
+export function selectBowler(s,pos){const i=s.active?.innings.at(-1);if(!i||s.active.result||i.bowl!==s.team)throw Error('Select a bowler when your team is bowling.');if(i.balls%6!==0||i.overDeliveries)throw Error('Change the bowler between overs.');if(!eligibleBowlers(s).some(x=>x.pos===pos))throw Error('Bowler unavailable: check consecutive overs and the format bowling limit.');i.selectedBowler=pos;delete i.queuedBowler;}
 export function takeNewBall(s){const m=s.active,i=m?.innings.at(-1);if(!m||!i||s.format!=='FC'||i.bowl!==s.team||i.ball.age<480||i.balls%6!==0||i.overDeliveries)throw Error('The red ball is available after 80 overs, between overs, while your team is bowling.');i.ball.age=0;i.ball.changes++;i.pendingNote='The captain takes the new ball after 80 overs.';}
 
 export const DELIVERY_LINES=['Off stump','Top of off','Middle and leg','Outside off'];
@@ -201,11 +378,12 @@ export function setBatterBowlingPlan(s,batterId,plan) {
  match.batterBowlingPlans[batterId]={line:plan.line||null,length:plan.length||null};
 }
 export function delivery(s,i,bp){const m=s.active,batting=s.teams[i.bat],bowling=s.teams[i.bowl],bat=m.players?.[i.bat]?.[i.striker]||batting.players[(m.lineups?.[i.bat]||batting.xi)[i.striker]],bowl=m.players?.[i.bowl]?.[bp]||bowling.players[(m.lineups?.[i.bowl]||bowling.xi)[bp]];
- const plan=effectiveTactics(s,i),bt=plan.batting,bw=plan.bowling,ft=plan.fielding,phaseName=matchPhase(s,i);
+ const plan=effectiveTactics(s,i),bt=i.bat===s.team&&!m.spectator?(m.batterAggression?.[bat.id]||plan.batting):plan.batting,bw=plan.bowling,ft=plan.fielding,phaseName=matchPhase(s,i);
  const aggression=bt==='Aggressive'?1:bt==='Defensive'?-1:0,attack=bw==='Attack'?1:bw==='Contain'?-1:0,close=ft==='Attacking'?1:ft==='Powerplay' ? .5 : ft==='Defensive'||ft==='Boundary'?-1:0;
  const fp=Math.floor(rng(s)*11),fielder=m.players?.[i.bowl]?.[fp]||bowling.players[(m.lineups?.[i.bowl]||bowling.xi)[fp]],x=rng(s);let e;
  const batterPlan=i.bowl===s.team&&!m.spectator?m.batterBowlingPlans?.[bat.id]:null;
- const activeBowlingSkill=Math.max(8,bowl.bowl*(1-(bowl.injury?.severity||0))-(bowl.fatigue||0)*.12),lineRoll=rng(s),line=batterPlan?.line||DELIVERY_LINES[Math.floor(lineRoll*4)],lineIndex=DELIVERY_LINES.indexOf(line),lengthRoll=rng(s),length=batterPlan?.length||(lengthRoll<(.1+activeBowlingSkill/1000)?'Yorker':lengthRoll<(.20+activeBowlingSkill/200)?'Good length':lengthRoll<.72?'Full':'Short'),lengthIndex=DELIVERY_LENGTHS.indexOf(length),phaseIndex=phaseName==='Powerplay'?0:phaseName==='Middle overs'?1:phaseName==='Death overs'?2:3,lineEdge=(line==='Off stump'||line==='Top of off') ? .002 : -.001,lengthEdge=length==='Good length' ? .004 : length==='Yorker' ? .002 : length==='Short' ? -.002 : 0,phaseAttack=phaseName==='Death overs'&&bw==='Attack' ? .006 : phaseName==='Powerplay'&&bw==='Attack' ? .003 : 0,wide=.014+(100-activeBowlingSkill)/7000+(attack===1?.009:0),noBall=.006+(100-activeBowlingSkill)/14000;
+ const matchup=batterPlan?.line?bowlingMatchup(bat,bowl,m.conditions):null;
+ const activeBowlingSkill=Math.max(8,bowl.bowl*(1-(bowl.injury?.severity||0))-(bowl.fatigue||0)*.12),lineRoll=rng(s),line=batterPlan?.line||DELIVERY_LINES[Math.floor(lineRoll*4)],lineIndex=DELIVERY_LINES.indexOf(line),lengthRoll=rng(s),length=batterPlan?.length||(lengthRoll<(.1+activeBowlingSkill/1000)?'Yorker':lengthRoll<(.20+activeBowlingSkill/200)?'Good length':lengthRoll<.72?'Full':'Short'),lengthIndex=DELIVERY_LENGTHS.indexOf(length),phaseIndex=phaseName==='Powerplay'?0:phaseName==='Middle overs'?1:phaseName==='Death overs'?2:3,lineEdge=((line==='Off stump'||line==='Top of off') ? .002 : -.001)+(matchup?.line===line?((matchup.turnsAway||matchup.surface) ? .004 : .002):0),lengthEdge=length==='Good length' ? .004 : length==='Yorker' ? .002 : length==='Short' ? -.002 : 0,phaseAttack=phaseName==='Death overs'&&bw==='Attack' ? .006 : phaseName==='Powerplay'&&bw==='Attack' ? .003 : 0,wide=.014+(100-activeBowlingSkill)/7000+(attack===1?.009:0),noBall=.006+(100-activeBowlingSkill)/14000;
  if(x<wide)e={type:'wd'};else if(x<wide+noBall)e={type:'nb',runs:rng(s)<.4?1:0};else if(x<wide+noBall+.012)e={type:rng(s)<.5?'b':'lb',runs:1};else {
  const base=s.format==='FC'?.020:s.format==='ODI'?.034:.057,conditions=m.conditions||{},ball=i.ball||{age:0},fatigueBowl=bowl.fatigue||0,fatigueBat=bat.fatigue||0,bowlSkill=Math.max(8,bowl.bowl*(1-(bowl.injury?.severity||0))-fatigueBowl*.12),batSkill=Math.max(8,bat.bat*(1-(bat.injury?.severity||0))-fatigueBat*.08),ballWear=Math.max(.35,1-ball.age/480),pitchBoost={Green:.012,Balanced:.003,Dry:.008,Slow:.006}[conditions.pitch]||0,weatherBoost={Clear:0,Overcast:.012,Hot:-.005,Humid:.006,Damp:-.008}[conditions.weather]||0;
  const batMental=((bat.confidence||50)-50)*.00012+((bat.composure||50)-50)*.00008+((bat.morale||50)-50)*.0001,bowlMental=((bowl.confidence||50)-50)*.00008+((bowl.tacticalAwareness||50)-50)*.00006+((bowl.morale||50)-50)*.00006,teamBat=(m.players?.[i.bat]||[]).map(p=>p.bat).sort((a,b)=>b-a).slice(0,7).reduce((a,b)=>a+b,0)/7,teamBowl=(m.players?.[i.bowl]||[]).map(p=>p.bowl).sort((a,b)=>b-a).slice(0,5).reduce((a,b)=>a+b,0)/5,oppositionEdge=Math.max(-.012,Math.min(.012,(teamBowl-teamBat)/2500));
@@ -236,10 +414,17 @@ export function delivery(s,i,bp){const m=s.active,batting=s.teams[i.bat],bowling
  return {...e,bowler:bp,dl:lineIndex*4+lengthIndex,tactics:{batting:bt,bowling:bw,fielding:ft}};
 }
 export function step(s){const m=s.active;if(!m||m.result)return;const i=m.innings.at(-1);if(s.format==='FC'&&(i.bowl!==s.team||m.autoManageBall)&&i.ball?.age>=480&&i.balls%6===0&&!i.overDeliveries){i.ball.age=0;i.ball.changes++;i.pendingNote='The fielding captain takes the new ball after 80 overs.';}let bp=i.selectedBowler;
- if(bp===undefined){const options=eligibleBowlers(s).sort((a,b)=>i.bowling[a.pos].balls-i.bowling[b.pos].balls||b.player.bowl-a.player.bowl);bp=options[0]?.pos;if(bp===undefined)throw Error('No eligible bowler.');i.selectedBowler=bp;}
- const batterPos=i.striker,e=delivery(s,i,bp);e.bowlingEnd??=i.bowlingEnd||'top';const legal=e.type!=='wd'&&e.type!=='nb';applyBall(i,e);i.overDeliveries=(i.overDeliveries||0)+1;
+ if(bp===undefined){const options=eligibleBowlers(s).sort((a,b)=>i.bowling[a.pos].balls-i.bowling[b.pos].balls||b.player.bowl-a.player.bowl);const opening=i.bowl===s.team&&i.limit!==6&&m.innings.find(entry=>entry.bowl===s.team)===i?m.openingBowlers?.[Math.floor(i.balls/6)]:null;bp=(options.find(option=>option.pos===i.queuedBowler)||(opening&&options.find(option=>option.player.id===opening))||options[0])?.pos;delete i.queuedBowler;if(bp===undefined)throw Error('No eligible bowler.');i.selectedBowler=bp;}
+ const priorWickets=i.wickets,batterPos=i.striker,e=delivery(s,i,bp);e.bowlingEnd??=i.bowlingEnd||'top';const legal=e.type!=='wd'&&e.type!=='nb';applyBall(i,e);
+ if(i.bowl===s.team&&!m.spectator){
+  i.bowlingPlanResults??={};
+  const result=i.bowlingPlanResults[e.tactics.bowling]??=[0,0];
+  result[0]+=Number(legal);
+  result[1]+=i.wickets-priorWickets;
+ }
+ i.overDeliveries=(i.overDeliveries||0)+1;
  if(legal){const bowl=m.players?.[i.bowl]?.[bp],batter=m.players?.[i.bat]?.[batterPos];if(bowl){bowl.fatigue=Math.min(100,(bowl.fatigue||0)+(.42*(m.conditions?.weather==='Hot'?1.35:1)));const risk=Math.max(0,bowl.fatigue-30)*.00007;if(i.balls%6===0&&bowl.fatigue>30&&!bowl.injury?.inMatch&&rng(s)<risk){bowl.injury={type:'side strain',severity:.16,inMatch:true};m.injuries??=[];m.injuries.push({team:i.bowl,id:bowl.id,name:bowl.name,type:'side strain',matches:2});delete i.selectedBowler;if(i.log[0])i.log[0].text+=` ${bowl.name} pulls up with a side strain and cannot bowl again today.`;}}if(batter)batter.fatigue=Math.min(100,(batter.fatigue||0)+.15);if(matchBalls(m)%180===0)for(const squad of Object.values(m.players))for(const p of squad)p.fatigue=Math.max(0,(p.fatigue||0)*.82);}
- if(i.balls%6===0&&e.type!=='wd'&&e.type!=='nb'){i.lastBowler=bp;delete i.selectedBowler;i.overDeliveries=0;}
+ if(i.balls%6===0&&e.type!=='wd'&&e.type!=='nb'){i.lastBowler=bp;if(i.bowl===s.team&&!m.spectator){i.lastBowledAt??={};i.lastBowledAt[bp]=i.balls;}delete i.selectedBowler;i.overDeliveries=0;}
  if(s.format==='FC'){
    if(i.done){settleInnings(s);if(m.result)return;}
    if(matchBalls(m)>=(m.days||(m.competition==='world'?5:4))*540){endDraw(s);return;}
@@ -281,7 +466,52 @@ export function table(s,competition=s.competition==='combined'?(s.viewCompetitio
  const quotient=rf===0?0:rf/Math.max(1,wf)/(Math.max(1,ra)/Math.max(1,wa));
  return {...t,p,w,ties,draws,l:p-w-ties-draws,pts:fc?w*16+ties*8+draws*5:w*2+ties,nrr:(bf?rf*6/bf:0)-(ba?ra*6/ba:0),quotient};
  }).sort((a,b)=>b.pts-a.pts||(fc?b.w-a.w||b.quotient-a.quotient:b.nrr-a.nrr)||a.id-b.id);}
-export function commit(s){const m=s.active;if(!m?.result)return;const f=s.fixtures[m.fixture];m.innings.forEach(i=>{i.lineups=m.lineups;i.players={[i.bat]:m.players[i.bat],[i.bowl]:m.players[i.bowl]};i.log=i.log.slice(0,30);delete i.highlightOverStart;});for(const id of [m.home,m.away]){const squad=s.teams[id],xi=m.lineups?.[id]||squad.xi,extraRecovery=id===s.team?physioRecovery(squad):0;for(let n=0;n<squad.players.length;n++){const p=squad.players[n],position=xi.indexOf(n),live=position>=0?m.players?.[id]?.[position]:null;p.fatigue=Math.max(0,Math.round((live?.fatigue??p.fatigue??0)-(position>=0?12:24)));if(position>=0&&p.injury?.matchesRemaining){p.injury.matchesRemaining-=1+extraRecovery;if(p.injury.matchesRemaining<=0)delete p.injury;}}}for(const event of m.injuries||[]){const p=s.teams[event.team]?.players.find(p=>p.id===event.id);if(p)p.injury={type:event.type,matchesRemaining:event.team===s.team?Math.max(1,event.matches-physioRecovery(s.teams[event.team])):event.matches,severity:.16};}Object.assign(f,{result:m.result,winner:m.winner,innings:m.innings,lineups:m.lineups,kind:m.kind,advancer:m.advancer??null,format:m.format||s.format||"T20",toss:m.toss,tossDecision:m.tossDecision,conditions:m.conditions});rankResult(s,f);s.active=null;advance(s);if(s.formatMode==='ALL'){if(s.calendarMode){const next=nextCalendarFixture(s);if(next){s.format=next.format||'T20';s.viewFormat=s.format;}}else s.format=s.viewFormat||'T20';}}
+export function selectionCalendar(s){
+ const upcoming=s.fixtures.filter(f=>!f.result&&[f.home,f.away].includes(s.team)).slice(0,6);
+ const history=[...(s.history||[]).flatMap(h=>h.fixtures||[]),...s.fixtures];
+ const recent=history.filter(f=>f.result&&[f.home,f.away].includes(s.team)).slice(-5);
+ const squad=s.teams[s.team].players;
+ return {
+  upcoming,
+  workload:squad.map(player=>{
+   const appearances=recent.filter(f=>f.innings?.some(i=>i.players?.[s.team]?.some(p=>p.id===player.id))).length;
+   return {player,appearances};
+  }).sort((a,b)=>Number(!!b.player.injury?.matchesRemaining)-Number(!!a.player.injury?.matchesRemaining)||(b.player.fatigue||0)-(a.player.fatigue||0)||b.appearances-a.appearances)
+ };
+}
+export function toggleRecruitWatch(s,id){
+ if(s.active)throw Error('Finish the match before changing your scouting list.');
+ const available=s.freeAgents.some(p=>p.id===id)||s.teams.some(t=>t.id!==s.team&&t.players.some(p=>p.id===id&&p.listed));
+ if(!available)throw Error('Choose an available recruit.');
+ s.recruitWatch??={};
+ if(s.recruitWatch[id])delete s.recruitWatch[id];
+ else s.recruitWatch[id]=[];
+}
+export function scoutingReport(s,player){
+ const observations=s.recruitWatch?.[player.id]||[];
+ const spread=Math.max(0,12-observations.length*3);
+ const ratings=['bat','bowl','field'].map(skill=>{
+  const rating=player[skill],center=spread?Math.round(rating/5)*5:rating;
+  return spread?`${Math.max(0,center-spread)}–${Math.min(100,center+spread)}`:String(rating);
+ });
+ return {observations,ratings};
+}
+function observeRecruits(s,fixture){
+ if(!s.recruitWatch)return;
+ for(const clubId of [fixture.home,fixture.away]){
+  if(clubId===s.team)continue;
+  for(const p of s.teams[clubId].players){
+   const observations=s.recruitWatch[p.id];
+   if(!observations)continue;
+   const form=recentForm({...s,history:[],fixtures:[fixture]},clubId,p.id,fixture.format,1)[0];
+   if(form){
+    observations.unshift({...form,season:s.season,opponent:s.teams[clubId===fixture.home?fixture.away:fixture.home].short});
+    observations.length=Math.min(5,observations.length);
+   }
+  }
+ }
+}
+export function commit(s){const m=s.active;if(!m?.result)return;const f=s.fixtures[m.fixture];m.innings.forEach(i=>{i.lineups=m.lineups;i.players={[i.bat]:m.players[i.bat],[i.bowl]:m.players[i.bowl]};i.log=i.log.slice(0,30);delete i.highlightOverStart;delete i.lastBowledAt;delete i.queuedBowler;});for(const id of [m.home,m.away]){const squad=s.teams[id],xi=m.lineups?.[id]||squad.xi,extraRecovery=id===s.team?physioRecovery(squad):0;for(let n=0;n<squad.players.length;n++){const p=squad.players[n],position=xi.indexOf(n),live=position>=0?m.players?.[id]?.[position]:null;p.fatigue=Math.max(0,Math.round((live?.fatigue??p.fatigue??0)-(position>=0?12:24)));if(position>=0&&p.injury?.matchesRemaining){p.injury.matchesRemaining-=1+extraRecovery;if(p.injury.matchesRemaining<=0)delete p.injury;}}}for(const event of m.injuries||[]){const p=s.teams[event.team]?.players.find(p=>p.id===event.id);if(p)p.injury={type:event.type,matchesRemaining:event.team===s.team?Math.max(1,event.matches-physioRecovery(s.teams[event.team])):event.matches,severity:.16};}Object.assign(f,{result:m.result,winner:m.winner,innings:m.innings,lineups:m.lineups,kind:m.kind,advancer:m.advancer??null,format:m.format||s.format||"T20",toss:m.toss,tossDecision:m.tossDecision,conditions:m.conditions});observeRecruits(s,f);rankResult(s,f);s.active=null;advance(s);if(s.formatMode==='ALL'){if(s.calendarMode){const next=nextCalendarFixture(s);if(next){s.format=next.format||'T20';s.viewFormat=s.format;}}else s.format=s.viewFormat||'T20';}}
  function advance(s){if(s.gradePremier){advanceGrade(s);return;}if(s.formatMode==='ALL'){advanceAllFormats(s);return;}const keys=competitionKeys(s);for(const competition of keys){const fixtures=s.fixtures.filter(f=>(f.competition||s.competition)===competition);if(fixtures.some(f=>!f.result))continue;if(s.competition==='combined'&&Number.isInteger(s.champions?.[competition]))continue;const teams=s.customTournament?s.customTournament.teamIds.map(id=>s.teams[id]):s.competition==='combined'?s.teams.filter(t=>t.competition===competition):s.teams,leagueCount=teams.length*(teams.length-1)/2*(s.customTournament?.rounds||1),semiRound=teams.length,add=(home,away,stage,round)=>s.fixtures.push({id:s.fixtures.length,home,away,stage,round,competition});
   if(fixtures.length===leagueCount){const t=table(s,competition);add(t[0].id,t[3].id,'Semi-final',semiRound);add(t[1].id,t[2].id,'Semi-final',semiRound);}
   else if(fixtures.length===leagueCount+2){const semis=fixtures.slice(leagueCount);add(semis[0].advancer??semis[0].winner,semis[1].advancer??semis[1].winner,'Final',semiRound+1);}
@@ -378,6 +608,36 @@ function advanceGrade(s){
  }
  if(s.formatMode==='ALL'&&seasonComplete(s))s.champion=s.champions[`grade:${s.viewFormat||'T20'}`];
 }
+export function gradeRace(s){
+ const division=gradeDivision(s);
+ if(!division)return null;
+ const formats=careerFormats(s),byTeam=new Map(),formatRaces=[];
+ for(const format of formats){
+  const remaining=s.fixtures.filter(f=>!f.result&&f.stage==='League'&&f.division===division&&f.format===format);
+  const standings=table(s,'grade',format,division),winPoints=format==='FC'?16:2;
+  const own=standings.find(t=>t.id===s.team),target=division==='Division 2'?standings[0]:standings.at(-2);
+  const games=remaining.filter(f=>f.home===s.team||f.away===s.team).length;
+  formatRaces.push({format,games,position:standings.indexOf(own)+1,points:own.pts,target:target.name,gap:target.pts-own.pts,winPoints});
+  for(const [position,team] of standings.entries()){
+   const games=remaining.filter(f=>f.home===team.id||f.away===team.id).length;
+   const max=team.pts+games*winPoints;
+   const best=standings.filter(r=>r.id!==team.id&&r.pts>max).length;
+   const worst=standings.filter(r=>r.id!==team.id&&r.pts+remaining.filter(f=>f.home===r.id||f.away===r.id).length*winPoints>=team.pts).length;
+   const line=byTeam.get(team.id)||{id:team.id,name:team.name,rank:0,best:0,worst:0,games:0};
+   line.rank+=position;
+   line.best+=remaining.length?best:position;
+   line.worst+=remaining.length?worst:position;
+   line.games+=games;
+   byTeam.set(team.id,line);
+  }
+ }
+ const own=byTeam.get(s.team),rivals=[...byTeam.values()].filter(r=>r.id!==s.team);
+ const target=division==='Division 2'?'Promotion':'Safety';
+ const outranks=(a,b)=>a.rank<b.rank||a.rank===b.rank&&a.id<b.id;
+ const clinched=target==='Promotion'?rivals.every(r=>outranks({...own,rank:own.worst},{...r,rank:r.best})):rivals.some(r=>outranks({...own,rank:own.worst},{...r,rank:r.best}));
+ const possible=target==='Promotion'?rivals.every(r=>outranks({...own,rank:own.best},{...r,rank:r.worst})):rivals.some(r=>outranks({...own,rank:own.best},{...r,rank:r.worst}));
+ return {target,own,formatRaces,rivals:rivals.sort((a,b)=>a.rank-b.rank||a.id-b.id),clinched,possible};
+}
 function gradeSeasonReview(s,summary){
  const formats=careerFormats(s),rank=division=>s.teams.filter(t=>!division||gradeDivision(s,t.id)===division).map(t=>{
   const rankings=formats.map(format=>table(s,'grade',format,division).findIndex(row=>row.id===t.id));
@@ -419,6 +679,7 @@ export function decode(raw){const x=JSON.parse(raw),s=x.career;if(s)s.competitio
  if(x.version===1&&i){if(i.balls%6||i.log?.[0]?.label?.includes('wd')||i.free){i.selectedBowler=6+Math.floor(i.balls/6)%5;i.overDeliveries=1;}if(i.balls>=6)i.lastBowler=6+(Math.floor(i.balls/6)-1)%5;}}
  for(const f of [...s.fixtures,...s.history.flatMap(h=>h.fixtures)])for(const i of f.innings||[]){i.players??=matchPlayers(s,f.lineups||i.lineups,[i.bat,i.bowl]);i.players={[i.bat]:i.players[i.bat],[i.bowl]:i.players[i.bowl]};if(Array.isArray(i.log))i.log=i.log.slice(0,30);}
  if(s.competition==='world'){setupWorld(s);for(const f of Object.keys(FORMATS)){const rows=s.world.ratings?.[f];if(!Array.isArray(rows)||rows.length!==s.teams.length||rows.some((r,n)=>r.id!==n||!Number.isFinite(r.rating)||r.rating<0||!Number.isInteger(r.played)||r.played<0))fail();}}if(x.version<9){if(s.phase==='Season')startObjectives(s);else delete s.objectives;}else if(s.phase==='Season'&&(!s.objectives||s.objectives.season!==s.season||!s.objectives.winsAtStart))startObjectives(s);
+ enforceSquadTrainingLimit(s);
  return s;
 }
 

@@ -1,14 +1,12 @@
-# Cricket Empire v0.10.1
+# Cricket Empire v0.11.0
 
 ## TestFlight notes
 
-- Start a Grade Cricket career to play in Premier or Division 2. The top Division 2 club and bottom Premier club swap places after the season. History records both moves. Existing Grade careers switch divisions at the next season rollover.
-
-- Open an existing career and preview the next fixture. Review the pitch, weather and outfield, then auto-pick the XI or swap a reserve and reorder the batters before the toss.
-- Try different home pitch preparations and check that the same conditions appear at the toss and during play.
-- While bowling, set a line and length for the striker and edit a fielding preset. Save mid-match and check that both choices return when you resume.
-- Finish a match and review wickets, batting milestones and the chase finish in Scorecard.
-- In club pre-season, scout an academy prospect, then try a senior promotion or keep them in training. In Recruitment, review annual wages and transfer fees before making an offer.
+- Open an existing career. Pick an XI for the conditions or draft your own, save a lineup for the format, and choose your first two bowlers.
+- Assign up to three players to technique coaching or match practice. Put tired players on rest and check the training summary after starting the next fixture.
+- During a match, set aggression for each batter, queue a bowler mid-over, or apply a suggested line and field for the matchup. Try skipping to the next wicket, drinks break, or first-class session.
+- After a match, review turning points and bowling plan results. Check upcoming fixtures and workloads before rotating the XI.
+- Follow the Grade Cricket promotion race, compare youth prospects, review expiring contracts, and scout a transfer target across several appearances.
 
 ## v0.9.5 — Fielding placement and internal TestFlight build
 

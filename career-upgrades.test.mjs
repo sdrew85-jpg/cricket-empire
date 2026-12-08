@@ -71,3 +71,17 @@ test('Grade Cricket completes both divisions and records promotion and relegatio
  assert.equal(premier.filter(id=>!s.gradePremier.includes(id)).length,1);
  assert.deepEqual(E.decode(E.encode(s)),s);
 });
+
+test('a saved scout shortlist allows one prospect to join the academy',()=>{
+ const s=E.createCareer(0,256,'T20','grade');
+ assert.equal(E.gradeRace(s).own.games,4);
+ s.phase='Pre-season';
+ E.scoutYouthShortlist(s,'Bowler');
+ const restored=E.decode(E.encode(s)),shortlist=restored.academy.shortlist;
+ assert.equal(new Set(shortlist.map(p=>p.id)).size,3);
+ assert.ok(shortlist.every(p=>p.role==='Bowler'));
+ E.recruitYouthProspect(restored,shortlist[1].id);
+ assert.equal(restored.academy.prospect.id,shortlist[1].id);
+ assert.equal(restored.academy.shortlist,undefined);
+ assert.throws(()=>E.recruitYouthProspect(restored,shortlist[0].id));
+});
