@@ -32,16 +32,58 @@ function removalIssue(t,index){const after={players:t.players.filter((_,n)=>n!==
 function remove(t,index){const ids=t.xi.map(n=>t.players[n]?.id),formatIds=Object.fromEntries(Object.entries(t.formatSquads||{}).map(([format,squad])=>[format,squad.xi.map(n=>t.players[n]?.id)]));const [p]=t.players.splice(index,1);t.xi=ids.map(id=>t.players.findIndex(p=>p.id===id));for(const [format,playerIds] of Object.entries(formatIds))t.formatSquads[format].xi=playerIds.map(id=>t.players.findIndex(p=>p.id===id)).filter(n=>n>=0);if(!validateXI(t)||Object.values(t.formatSquads||{}).some(squad=>!validateXI({...t,xi:squad.xi})))chooseXI(t);return p;}
 function record(s,type,p,from,to,term=null){s.transactions.unshift({season:s.season,type,playerId:p.id,name:p.name,from,to,expires:p.contract?.expires??null,term,contractType:p.contract?.type??null});}
 function checkDemand(p,team,term){const demand=contractDemand(p,team);if(term<demand.term)throw Error(`${p.name} wants at least a ${demand.term}-season deal as a ${demand.reason}.`);}
-export function renewContract(s,id,term,annualWage=null){unlocked(s);if(s.competition==='world')throw Error('National squads do not use club contracts.');durationCheck(term);const team=s.teams[s.team],p=team.players.find(p=>p.id===id);if(!p)throw Error('Player is no longer at your club.');const demand=contractDemand(p,team);checkDemand(p,team,term);const offer=annualWage??demand.wage,minOffer=Math.round(demand.wage*.9);if(!Number.isSafeInteger(offer)||offer<minOffer)throw Error(`${p.name} rejected the offer. They want at least $${minOffer.toLocaleString()} per season.`);p.wage=offer;p.contract={...p.contract,signedSeason:s.season,expires:Math.max(s.season,p.contract.expires)+term,type:contractTypeFor(p)};record(s,'Renewal',p,s.team,s.team,term);}
+export function wageBudget(team) {
+ return 300000+Math.max(0,team.club?.reputation||0)*2000;
+}
+export function playerPayroll(team) {
+ return team.players.reduce((sum,p)=>sum+(p.wage||0),0);
+}
+export function transferFee(player) {
+ return Math.round((player.bat+player.bowl+player.field)*125);
+}
+function checkWageBudget(team,offer,previous=0) {
+ const payroll=playerPayroll(team);
+ if(payroll-previous+offer>Math.max(payroll,wageBudget(team)))throw Error('This offer exceeds the club wage budget.');
+}
+function moveTransferFunds(buyer,seller,fee) {
+ if(buyer.club&&buyer.club.balance<fee)throw Error('The buying club cannot afford the transfer fee.');
+ if(buyer.club)buyer.club.balance-=fee;
+ if(seller.club)seller.club.balance+=fee;
+}
+export function renewContract(s,id,term,annualWage=null){unlocked(s);if(s.competition==='world')throw Error('National squads do not use club contracts.');durationCheck(term);const team=s.teams[s.team],p=team.players.find(p=>p.id===id);if(!p)throw Error('Player is no longer at your club.');const demand=contractDemand(p,team);checkDemand(p,team,term);const offer=annualWage??demand.wage,minOffer=Math.round(demand.wage*.9);if(!Number.isSafeInteger(offer)||offer<minOffer)throw Error(`${p.name} rejected the offer. They want at least $${minOffer.toLocaleString()} per season.`);checkWageBudget(team,offer,p.wage||0);p.wage=offer;p.contract={...p.contract,signedSeason:s.season,expires:Math.max(s.season,p.contract.expires)+term,type:contractTypeFor(p)};record(s,'Renewal',p,s.team,s.team,term);}
 export function listPlayer(s,id,value=true){unlocked(s);if(s.competition==='world')throw Error('National squads do not use transfers.');const p=s.teams[s.team].players.find(p=>p.id===id);if(!p)throw Error('Player is no longer at your club.');p.listed=!!value;}
 export function releasePlayer(s,id){unlocked(s);if(s.competition==='world')throw Error('National squads do not release players.');const t=s.teams[s.team],n=t.players.findIndex(p=>p.id===id);if(n<0)throw Error('Player is no longer at your club.');const issue=removalIssue(t,n);if(issue)throw Error(`Cannot release: ${issue}`);const p=remove(t,n);p.contract=null;p.listed=false;s.freeAgents.push(p);record(s,'Released',p,s.team,null);}
-export function signPlayer(s,id,term=2){unlocked(s);durationCheck(term);const buyer=s.teams[s.team];if(buyer.players.length>=MAX_SQUAD)throw Error('Squad is full (20 players). Release or transfer a player first.');let seller=null,index=s.freeAgents.findIndex(p=>p.id===id),p;
+export function signPlayer(s,id,term=2,annualWage=null){
+ unlocked(s);
+ durationCheck(term);
  if(s.competition==='world')throw Error('National squads do not recruit players.');
- if(index>=0){p=s.freeAgents[index];checkDemand(p,null,term);s.freeAgents.splice(index,1);}else{
- seller=s.teams.find(t=>t.id!==s.team&&t.players.some(p=>p.id===id));if(!seller)throw Error('Player is no longer available.');index=seller.players.findIndex(p=>p.id===id);p=seller.players[index];if(!p.listed)throw Error('The club will only release transfer-listed players.');const issue=removalIssue(seller,index);if(issue)throw Error(`Selling club declined: ${issue}`);checkDemand(p,seller,term);p=remove(seller,index);}
- p.wage=Math.max(p.wage||0,contractDemand(p,seller).wage);p.contract=makeContract(p,s.season,term);p.listed=false;buyer.players.push(p);if(!validateXI(buyer))chooseXI(buyer);record(s,seller?'Transfer in':'Free signing',p,seller?.id??null,s.team,term);
+ const buyer=s.teams[s.team];
+ if(buyer.players.length>=MAX_SQUAD)throw Error('Squad is full (20 players). Release or transfer a player first.');
+ const seller=s.teams.find(t=>t.id!==s.team&&t.players.some(p=>p.id===id));
+ const pool=seller?.players||s.freeAgents,index=pool.findIndex(p=>p.id===id),player=pool[index];
+ if(!player)throw Error('Player is no longer available.');
+ if(seller){
+  if(!player.listed)throw Error('The club will only release transfer-listed players.');
+  const issue=removalIssue(seller,index);
+  if(issue)throw Error(`Selling club declined: ${issue}`);
+ }
+ checkDemand(player,seller,term);
+ const demand=contractDemand(player,seller),offer=annualWage??Math.max(player.wage||0,demand.wage);
+ const minimum=Math.round(demand.wage*.9);
+ if(!Number.isSafeInteger(offer)||offer<minimum)throw Error(`${player.name} wants at least $${minimum.toLocaleString()} per season.`);
+ checkWageBudget(buyer,offer);
+ if(seller){
+  moveTransferFunds(buyer,seller,transferFee(player));
+  remove(seller,index);
+ }else pool.splice(index,1);
+ player.wage=offer;
+ player.contract=makeContract(player,s.season,term);
+ player.listed=false;
+ buyer.players.push(player);
+ if(!validateXI(buyer))chooseXI(buyer);
+ record(s,seller?'Transfer in':'Free signing',player,seller?.id??null,s.team,term);
 }
-export function sellPlayer(s,id,to,term=2){unlocked(s);if(s.competition==='world')throw Error('National squads do not use transfers.');durationCheck(term);const seller=s.teams[s.team],buyer=s.teams[to],n=seller.players.findIndex(p=>p.id===id);if(!buyer||to===s.team||n<0)throw Error('Choose another league club and a current player.');const p=seller.players[n];if(!p.listed)throw Error('List this player for transfer first.');if(buyer.players.length>=MAX_SQUAD)throw Error('The buying club has a full squad.');const issue=removalIssue(seller,n);if(issue)throw Error(`Cannot transfer: ${issue}`);checkDemand(p,seller,term);p.wage=Math.max(p.wage||0,contractDemand(p,seller).wage);remove(seller,n);p.contract=makeContract(p,s.season,term);p.listed=false;buyer.players.push(p);if(!validateXI(buyer))chooseXI(buyer);record(s,'Transfer out',p,s.team,to,term);}
+export function sellPlayer(s,id,to,term=2){unlocked(s);if(s.competition==='world')throw Error('National squads do not use transfers.');durationCheck(term);const seller=s.teams[s.team],buyer=s.teams[to],n=seller.players.findIndex(p=>p.id===id);if(!buyer||to===s.team||n<0)throw Error('Choose another league club and a current player.');const p=seller.players[n];if(!p.listed)throw Error('List this player for transfer first.');if(buyer.players.length>=MAX_SQUAD)throw Error('The buying club has a full squad.');const issue=removalIssue(seller,n);if(issue)throw Error(`Cannot transfer: ${issue}`);checkDemand(p,seller,term);const wage=Math.max(p.wage||0,contractDemand(p,seller).wage);checkWageBudget(buyer,wage);moveTransferFunds(buyer,seller,transferFee(p));p.wage=wage;remove(seller,n);p.contract=makeContract(p,s.season,term);p.listed=false;buyer.players.push(p);if(!validateXI(buyer))chooseXI(buyer);record(s,'Transfer out',p,s.team,to,term);}
 export function expireContracts(s){for(const t of s.teams){for(let n=t.players.length-1;n>=0;n--){const p=t.players[n];if(p.contract.expires<s.season){remove(t,n);p.contract=null;p.listed=false;s.freeAgents.push(p);record(s,'Expired',p,t.id,null);}}}
  // Computer clubs replace departures; the manager handles their own recruitment.
  for(const t of s.teams){if(t.id===s.team)continue;while(squadIssue(t)||t.players.length<15){let role=!t.players.some(p=>p.role==='Keeper')?'Keeper':t.players.filter(isBowler).length<5?'Bowler':'Batter';let n=s.freeAgents.findIndex(p=>p.role===role);if(n<0){s.freeAgents.push(generateAgent(s,role));n=s.freeAgents.length-1;}const p=s.freeAgents.splice(n,1)[0],term=contractDemand(p,null).term;p.contract=makeContract(p,s.season,term);p.listed=false;t.players.push(p);record(s,'Club recruitment',p,null,t.id,term);}chooseXI(t);}

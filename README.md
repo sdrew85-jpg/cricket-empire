@@ -1,5 +1,12 @@
-# Cricket Empire v0.9.5
+# Cricket Empire v0.10.0
 
+## TestFlight notes
+
+- Open an existing career and preview the next fixture. Review the pitch, weather and outfield, then auto-pick the XI or swap a reserve and reorder the batters before the toss.
+- Try different home pitch preparations and check that the same conditions appear at the toss and during play.
+- While bowling, set a line and length for the striker and edit a fielding preset. Save mid-match and check that both choices return when you resume.
+- Finish a match and review wickets, batting milestones and the chase finish in Scorecard.
+- In club pre-season, scout an academy prospect, then try a senior promotion or keep them in training. In Recruitment, review annual wages and transfer fees before making an offer.
 
 ## v0.9.5 — Fielding placement and internal TestFlight build
 

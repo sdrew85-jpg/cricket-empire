@@ -73,13 +73,13 @@ export function nextFieldPreset(current) {
   return FIELD_PRESET_ORDER[(index + 1 + FIELD_PRESET_ORDER.length) % FIELD_PRESET_ORDER.length];
 }
 
-export function fieldingInterception(preset, target, fielders) {
+export function fieldingInterception(preset, target, fielders, customSpots) {
   const dx = target.x - 50;
   const dy = (target.y - 50) * (220 / 300);
   const lengthSquared = dx * dx + dy * dy;
   if (!lengthSquared) return null;
 
-  const spots = FIELD_PRESET_SPOTS[preset] || FIELD_PRESET_SPOTS.Balanced;
+  const spots = customSpots || FIELD_PRESET_SPOTS[preset] || FIELD_PRESET_SPOTS.Balanced;
   const candidates = [];
   for (let index = 0; index < spots.length; index++) {
     const spot = spots[index];

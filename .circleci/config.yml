@@ -202,7 +202,7 @@ jobs:
               --output-format xml
       - store_artifacts:
           path: ios-build/Cricket-Empire.ipa
-          destination: Cricket-Empire-v0.9.9-IPA
+          destination: Cricket-Empire-v0.10.0-IPA
 
 workflows:
   verify-and-distribute:
