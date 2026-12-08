@@ -50,3 +50,24 @@ test('contract wage offers meet player expectations and rejected offers change n
  E.renewContract(s,p.id,demand.term,minimum);
  assert.equal(p.wage,minimum);assert.ok(p.contract.expires>=s.season+demand.term);
 });
+
+test('Grade Cricket completes both divisions and records promotion and relegation',()=>{
+ const s=E.createCareer(0,42,'CALENDAR','grade');
+ const premier=[...s.gradePremier];
+ assert.equal(premier.length,5);
+ assert.ok(s.fixtures.every(f=>E.gradeDivision(s,f.home)===f.division&&E.gradeDivision(s,f.away)===f.division));
+ while(!E.seasonComplete(s)){
+  const fixture=E.nextCalendarFixture(s);
+  assert.ok(fixture);
+  E.startMatch(s,fixture);
+  E.finish(s);
+  E.commit(s);
+ }
+ assert.equal(s.fixtures.filter(f=>f.stage==='Final').length,6);
+ const previous=E.gradeDivision(s);
+ E.nextSeason(s);
+ assert.equal(s.history.at(-1).gradeMovement.division,previous);
+ assert.equal(s.gradePremier.filter(id=>!premier.includes(id)).length,1);
+ assert.equal(premier.filter(id=>!s.gradePremier.includes(id)).length,1);
+ assert.deepEqual(E.decode(E.encode(s)),s);
+});

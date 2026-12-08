@@ -1,6 +1,8 @@
-# Cricket Empire v0.10.0
+# Cricket Empire v0.10.1
 
 ## TestFlight notes
+
+- Start a Grade Cricket career to play in Premier or Division 2. The top Division 2 club and bottom Premier club swap places after the season. History records both moves. Existing Grade careers switch divisions at the next season rollover.
 
 - Open an existing career and preview the next fixture. Review the pitch, weather and outfield, then auto-pick the XI or swap a reserve and reorder the batters before the toss.
 - Try different home pitch preparations and check that the same conditions appear at the toss and during play.
