@@ -1,6 +1,13 @@
-# Cricket Empire v0.11.0
+# Cricket Empire v0.12.0
 
 ## TestFlight notes
+
+- Open Match Setup and confirm a draft XI directly at the toss. Open Conditions or Tactics & Preparation for the optional controls.
+- Save a future XI from Matchday and check that it applies to that fixture. Compare players in team selection or recruitment.
+- Set powerplay, middle-over, and death-over plans. Review a bowler’s delivery and boundary patterns, or try the first-class declaration guide.
+- Open History after season rollover to review progress, regular selections, and squad depth.
+
+### Earlier TestFlight notes
 
 - Open an existing career. Pick an XI for the conditions or draft your own, save a lineup for the format, and choose your first two bowlers.
 - Assign up to three players to technique coaching or match practice. Put tired players on rest and check the training summary after starting the next fixture.

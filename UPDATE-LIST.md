@@ -18,6 +18,14 @@
 - [x] Review upcoming fixtures and recent workload before rotating the XI.
 - [x] Scout recruits over their next appearances before offering a contract.
 
+- [x] Save tactics for powerplay, middle overs, and death overs.
+- [x] Review a bowler’s line, length, fatigue, and boundary scoring areas.
+- [x] See time, lead, and conditions before declaring in first-class cricket.
+- [x] Save a future fixture XI and flag players who become unavailable.
+- [x] Compare two players’ ratings, recent form, fitness, and wages.
+- [x] Review season development, regulars, and positions that need cover.
+- [x] Confirm the XI and go to the toss from the match setup summary.
+
 ## Add ideas for a later update
 
 - [ ] **Feature** — What should players be able to do?

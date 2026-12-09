@@ -162,3 +162,50 @@ test('watched transfer reports accumulate real appearances and narrow estimates'
  assert.notDeepEqual(report.ratings,before);
  assert.ok(E.selectionCalendar(restored).workload.some(line=>line.appearances===1));
 });
+
+test('fixture plans override the default XI only for that fixture and flag an unavailable selection',()=>{
+ const s=E.createCareer(0,42,'T20'),f=s.fixtures[0];
+ const original=[...E.teamXI(s)],plan=[...original];
+ [plan[0],plan[1]]=[plan[1],plan[0]];
+ E.setFixtureXI(s,f.id,plan);
+ const restored=E.decode(E.encode(s));
+ const player=restored.teams[s.team].players[plan[0]];
+ player.injury={matchesRemaining:1,type:'strain',severity:.1};
+ assert.match(E.fixtureSelection(restored,restored.fixtures[f.id]).issue,/Unavailable/);
+ assert.throws(()=>E.startMatch(restored,restored.fixtures[f.id]),/Unavailable/);
+ delete player.injury;
+ E.startMatch(restored,restored.fixtures[f.id],true);
+ assert.deepEqual(restored.active.lineups[s.team],plan);
+ assert.deepEqual(E.teamXI(restored),original);
+});
+
+test('phase plans apply at the correct delivery boundary and do not alter the opposing team',()=>{
+ const s=E.createCareer(0,42,'T20');
+ E.setPhaseTactic(s,'T20','Powerplay','batting','Aggressive');
+ E.setPhaseTactic(s,'T20','Middle overs','batting','Defensive');
+ E.startMatch(s,s.fixtures[0],true);
+ s.active.toss=s.team;
+ E.chooseTossDecision(s,'bat');
+ const i=s.active.innings[0];
+ assert.equal(E.effectiveTactics(s,i).batting,'Aggressive');
+ i.balls=36;
+ assert.equal(E.effectiveTactics(s,i).batting,'Defensive');
+ E.setPhaseTactic(s,'T20','Middle overs','batting',null);
+ assert.equal(E.effectiveTactics(s,i).batting,s.tactics.batting);
+ assert.notEqual(E.effectiveTactics(s,{...i,bat:i.bowl,bowl:i.bat,balls:0}).bowling,'Attack');
+});
+
+test('declaration outlook reports the lead, time left, pitch wear and wickets needed',()=>{
+ const s=E.createCareer(0,42,'FC');
+ E.startMatch(s,s.fixtures[0],true,'Dry');
+ s.active.toss=s.team;
+ E.chooseTossDecision(s,'bat');
+ const inning=s.active.innings[0];
+ inning.balls=900;
+ inning.runs=315;
+ const outlook=E.declarationOutlook(s.active);
+ assert.equal(outlook.lead,315);
+ assert.equal(outlook.time.remaining,1260);
+ assert.equal(outlook.pitchWear,'Moderate');
+ assert.equal(outlook.wicketTarget,20);
+});
