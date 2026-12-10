@@ -1,6 +1,6 @@
 # Apple TestFlight setup
 
-This guide takes Cricket Empire from GitHub to an iPhone build in internal TestFlight. The app is set to version **0.9.5** and bundle ID **`com.cricketempire.game`**.
+This guide takes Cricket Empire from GitHub to an iPhone build in internal TestFlight. The app is set to version **0.13.0** and bundle ID **`com.cricketempire.game`**.
 
 ## 1. Join Apple Developer Program
 
@@ -33,7 +33,7 @@ In `sdrew85-jpg/cricket-empire`, open **Settings → Secrets and variables → A
 - `IOS_PROVISIONING_PROFILE_BASE64` — the `.mobileprovision` profile encoded as Base64.
 - `APP_STORE_CONNECT_API_KEY_ID` — the Key ID.
 - `APP_STORE_CONNECT_ISSUER_ID` — the Issuer ID.
-- `APP_STORE_CONNECT_API_KEY_P8` — the contents of the `.p8` file.
+- `APP_STORE_CONNECT_API_KEY_P8_BASE64` — the Base64-encoded `.p8` file. The workflow also accepts `APP_STORE_CONNECT_API_KEY_P8` with the raw PEM contents.
 
 Then add the repository variable `ENABLE_TESTFLIGHT_DEPLOY` and set it to `true`. Until this variable is enabled, GitHub Actions runs the game tests but skips signing and uploading an iOS build.
 

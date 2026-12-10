@@ -25,6 +25,12 @@
 - [x] Compare two players’ ratings, recent form, fitness, and wages.
 - [x] Review season development, regulars, and positions that need cover.
 - [x] Confirm the XI and go to the toss from the match setup summary.
+- [x] Save toss preferences per format and see when conditions favour a change.
+- [x] Compare fit reserves and check the balance of the XI before swapping.
+- [x] Pause quick play at bowling limits, saved phase changes, and mounting chase pressure.
+- [x] Compare the next four XIs and see where a same-role reserve could cover.
+- [x] Shortlist recruits by role, compare reports and wages, and see which gaps they fill.
+- [x] Set individual goals in pre-season and review them at season end.
 
 ## Add ideas for a later update
 

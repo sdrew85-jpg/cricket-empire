@@ -1,0 +1,203 @@
+name: Verify and distribute
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-and-distribute-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  game-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
+  ios-testflight:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: game-tests
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+          cache: npm
+      - name: Check signing configuration
+        env:
+          IOS_DISTRIBUTION_CERTIFICATE_BASE64: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_BASE64 }}
+          IOS_DISTRIBUTION_CERTIFICATE_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_PASSWORD }}
+          IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_API_KEY_P8_BASE64: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8_BASE64 || secrets.APP_STORE_CONNECT_API_KEY_P8 }}
+        shell: bash
+        run: |
+          for secret in IOS_DISTRIBUTION_CERTIFICATE_BASE64 IOS_DISTRIBUTION_CERTIFICATE_PASSWORD IOS_PROVISIONING_PROFILE_BASE64 APP_STORE_CONNECT_API_KEY_ID APP_STORE_CONNECT_ISSUER_ID APP_STORE_CONNECT_API_KEY_P8_BASE64; do
+            if [[ -z "${!secret:-}" ]]; then
+              echo "::error::Missing required GitHub Actions secret: $secret"
+              missing=1
+            fi
+          done
+          test "${missing:-0}" -eq 0
+      - name: Check Xcode SDK
+        shell: bash
+        run: |
+          xcodebuild -version
+          sdk="$(xcrun --sdk iphoneos --show-sdk-version)"
+          test "${sdk%%.*}" -ge 26
+      - name: Install dependencies
+        shell: bash
+        run: |
+          npm ci
+          cd ios
+          pod install --repo-update
+      - name: Set build number
+        shell: bash
+        run: |
+          cd ios
+          xcrun agvtool new-version -all "$((1000+GITHUB_RUN_NUMBER*100+GITHUB_RUN_ATTEMPT))"
+      - name: Import Apple signing assets
+        env:
+          IOS_DISTRIBUTION_CERTIFICATE_BASE64: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_BASE64 }}
+          IOS_DISTRIBUTION_CERTIFICATE_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_PASSWORD }}
+          IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          CERTIFICATE_PATH="$HOME/distribution.p12"
+          PROFILE_PATH="$HOME/profile.mobileprovision"
+          KEYCHAIN_PATH="$HOME/cricket-empire.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
+          printf '%s' "$IOS_DISTRIBUTION_CERTIFICATE_BASE64" | base64 --decode > "$CERTIFICATE_PATH"
+          printf '%s' "$IOS_PROVISIONING_PROFILE_BASE64" | base64 --decode > "$PROFILE_PATH"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security import "$CERTIFICATE_PATH" -P "$IOS_DISTRIBUTION_CERTIFICATE_PASSWORD" -A -f pkcs12 -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain-db
+          security default-keychain -d user -s "$KEYCHAIN_PATH"
+          IDENTITY_OUTPUT="$(security find-identity -v -p codesigning "$KEYCHAIN_PATH")"
+          printf '%s\n' "$IDENTITY_OUTPUT"
+          if ! printf '%s\n' "$IDENTITY_OUTPUT" | grep -Eq '[1-9][0-9]* valid identities found' || ! printf '%s\n' "$IDENTITY_OUTPUT" | grep -Fq 'CSW5L49AW8'; then
+            echo "No valid Apple signing identity for the Cricket Empire team was imported."
+            exit 1
+          fi
+          security cms -D -i "$PROFILE_PATH" > "$HOME/profile.plist"
+          PROFILE_UUID="$(/usr/libexec/PlistBuddy -c 'Print UUID' "$HOME/profile.plist")"
+          PROFILE_NAME="$(/usr/libexec/PlistBuddy -c 'Print Name' "$HOME/profile.plist")"
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          cp "$PROFILE_PATH" "$HOME/Library/MobileDevice/Provisioning Profiles/$PROFILE_UUID.mobileprovision"
+          printf "PROFILE_NAME=%s\n" "$PROFILE_NAME" >> "$GITHUB_ENV"
+      - name: Archive signed iOS app
+        shell: bash
+        run: |
+          mkdir -p ios-build
+          xcodebuild -workspace ios/CricketEmpireNative.xcworkspace \
+            -scheme CricketEmpireNative \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$PWD/ios-build/CricketEmpire.xcarchive" \
+            DEVELOPMENT_TEAM=CSW5L49AW8 \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY='Apple Distribution' \
+            PROVISIONING_PROFILE_SPECIFIER="$PROFILE_NAME" \
+            archive
+      - name: Export internal-only TestFlight IPA
+        shell: bash
+        run: |
+          mkdir -p ios-build/export
+          cat > "$HOME/ExportOptions.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+          <key>method</key><string>app-store</string>
+          <key>destination</key><string>export</string>
+          <key>signingStyle</key><string>manual</string>
+          <key>teamID</key><string>CSW5L49AW8</string>
+          <key>testFlightInternalTestingOnly</key><true/>
+          <key>provisioningProfiles</key><dict>
+          <key>com.cricketempire.game</key><string>$PROFILE_NAME</string>
+          </dict></dict></plist>
+          PLIST
+          xcodebuild -exportArchive \
+            -archivePath "$PWD/ios-build/CricketEmpire.xcarchive" \
+            -exportPath "$PWD/ios-build/export" \
+            -exportOptionsPlist "$HOME/ExportOptions.plist"
+          IPA_PATH="$(find ios-build/export -maxdepth 1 -name '*.ipa' -print -quit)"
+          test -n "$IPA_PATH"
+          cp "$IPA_PATH" ios-build/Cricket-Empire.ipa
+      - name: Upload to internal TestFlight
+        env:
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_API_KEY_P8_BASE64: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8_BASE64 || secrets.APP_STORE_CONNECT_API_KEY_P8 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          KEY_DIR="$HOME/.appstoreconnect/private_keys"
+          API_KEY_PATH="$KEY_DIR/AuthKey_${APP_STORE_CONNECT_API_KEY_ID}.p8"
+          mkdir -p "$KEY_DIR"
+          export API_KEY_PATH
+          node -e '
+          const fs = require("node:fs");
+          const crypto = require("node:crypto");
+          let value = process.env.APP_STORE_CONNECT_API_KEY_P8_BASE64 || "";
+          const slash = String.fromCharCode(92);
+          const normalizeText = (text) => text
+            .split(slash + "r" + slash + "n").join(String.fromCharCode(10))
+            .split(slash + "n").join(String.fromCharCode(10))
+            .split(slash + "r").join(String.fromCharCode(13))
+            .split(String.fromCharCode(0)).join("")
+            .replace(String.fromCharCode(65279), "")
+            .trim();
+          const begin = "-----BEGIN PRIVATE KEY-----";
+          const finish = "-----END PRIVATE KEY-----";
+          let keyDer = null;
+          for (let attempt = 0; attempt < 4 && value; attempt++) {
+            value = normalizeText(value);
+            const keyStart = value.indexOf(begin);
+            const keyEnd = value.indexOf(finish, keyStart);
+            if (keyStart >= 0 && keyEnd > keyStart) {
+              const encodedBody = value.slice(keyStart + begin.length, keyEnd).replace(/\\s/g, "");
+              keyDer = Buffer.from(encodedBody, "base64");
+              if (keyDer.length < 100) throw new Error("Decoded App Store Connect key is too short.");
+              break;
+            }
+            value = Buffer.from(value.replace(/\\s/g, ""), "base64").toString("utf8");
+          }
+          if (!keyDer) throw new Error("App Store Connect key secret does not contain a readable PKCS#8 key.");
+          const key = crypto.createPrivateKey({ key: keyDer, format: "der", type: "pkcs8" });
+          if (key.asymmetricKeyType !== "ec" || key.asymmetricKeyDetails?.namedCurve !== "prime256v1") {
+            throw new Error("The configured App Store Connect key is not a P-256 EC private key.");
+          }
+          const pem = key.export({ format: "pem", type: "pkcs8" });
+          fs.writeFileSync(process.env.API_KEY_PATH, pem, { mode: 0o600 });
+          console.log("Validated App Store Connect key for altool upload.");
+          '
+          xcrun altool --upload-app \
+            --file ios-build/Cricket-Empire.ipa \
+            --type ios \
+            --apiKey "$APP_STORE_CONNECT_API_KEY_ID" \
+            --apiIssuer "$APP_STORE_CONNECT_ISSUER_ID" \
+            --output-format xml
+          - game-tests
+          branches:
+            only: main
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Cricket-Empire-IPA
+          path: ios-build/Cricket-Empire.ipa

@@ -1,6 +1,12 @@
-# Cricket Empire v0.12.0
+# Cricket Empire v0.13.0
 
 ## TestFlight notes
+
+- Save toss preferences by format. Replace a batter or bowler and review the remaining cover before confirming the XI.
+- Use quick play to reach a phase change, bowling limit, or rising chase pressure.
+- Compare the next four XIs, shortlist a recruit, and set individual pre-season goals.
+
+### Earlier TestFlight notes
 
 - Open Match Setup and confirm a draft XI directly at the toss. Open Conditions or Tactics & Preparation for the optional controls.
 - Save a future XI from Matchday and check that it applies to that fixture. Compare players in team selection or recruitment.
@@ -17,7 +23,7 @@
 
 ## v0.9.5 — Fielding placement and internal TestFlight build
 
-Field positions follow cricket presets and can be cycled by tapping the field graphic. Ball trajectories now resolve at a fielder on an interception, saving runs and ending the animation at that position. Only the manager’s live field can be changed. CircleCI runs the game test suite and can upload an Internal Only TestFlight build after project setup.
+Field positions follow cricket presets and can be cycled by tapping the field graphic. Ball trajectories now resolve at a fielder on an interception, saving runs and ending the animation at that position. Only the manager’s live field can be changed. This release introduced the internal TestFlight build.
 
 ## v0.9.4 — Board, matchday and player depth
 
@@ -30,7 +36,7 @@ Adds a live chase outlook with required rate, projected total and a modelled est
 
 The iOS app uses the React Native CLI and native Xcode project; it does not require Expo. On a Mac, run `npm ci`, then `cd ios && pod install`, and open `ios/CricketEmpireNative.xcworkspace` in Xcode. The displayed app name is Cricket Empire and the bundle identifier is `com.cricketempire.game`. See [TESTFLIGHT-SETUP.md](TESTFLIGHT-SETUP.md) for the full Apple Developer, App Store Connect, signing, and tester invitation guide.
 
-CircleCI runs `npm test` for pushes and pull requests, then builds and uploads an Internal Only TestFlight IPA for pushes to `main`. The pipeline is in `.circleci/config.yml`. To activate it, follow the `sdrew85-jpg/cricket-empire` project in CircleCI and add these project environment variables under Project Settings → Environment Variables: `IOS_DISTRIBUTION_CERTIFICATE_BASE64`, `IOS_DISTRIBUTION_CERTIFICATE_PASSWORD`, `IOS_PROVISIONING_PROFILE_BASE64`, `APP_STORE_CONNECT_API_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID`, and `APP_STORE_CONNECT_API_KEY_P8`. GitHub does not reveal saved secret values, so recreate them from the original signing files, their passwords, and your App Store Connect key details. Never put secret values in the repository. Keep the secrets in CircleCI, not in the repository. Apple requires an App Store Connect app record before the first upload.
+GitHub Actions runs the game tests and uploads an internal TestFlight build for pushes to `main`. The workflow is in `.github/workflows/testflight.yml`. See [Apple TestFlight setup](TESTFLIGHT-SETUP.md) for the required repository secrets.
 
 # Cricket Empire v0.9.2
 

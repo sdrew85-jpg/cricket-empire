@@ -189,6 +189,32 @@ export function fixtureSelection(s,fixture){
  const issue=missing?'A player in the planned XI has left the squad.':injured.length?'Unavailable in planned XI: '+injured.join(', '):!validateXI({...team,xi})?'The planned XI needs a keeper and five bowling options.':null;
  return {xi:missing?baseline:xi,planned:true,issue};
 }
+export function reserveOptions(team,xi,outgoing){
+ const position=xi.indexOf(outgoing),leaving=team.players[outgoing];
+ if(position<0||!leaving)return [];
+ return team.players.flatMap((player,index)=>{
+  if(xi.includes(index)||player.injury?.matchesRemaining)return [];
+  const replacement=xi.map((pick,slot)=>slot===position?index:pick);
+  const players=replacement.map(pick=>team.players[pick]);
+  return [{index,player,replacement,valid:validateXI({...team,xi:replacement}),
+   sameRole:player.role===leaving.role,keepers:players.filter(p=>p?.role==='Keeper').length,
+   bowling:players.filter(p=>p&&isBowler(p)).length}];
+ }).sort((a,b)=>Number(b.valid)-Number(a.valid)||Number(b.sameRole)-Number(a.sameRole)||(a.player.fatigue||0)-(b.player.fatigue||0));
+}
+export function compareFixtureXIs(s,fixtures){
+ const team=s.teams[s.team];
+ const selections=fixtures.map(f=>({fixture:f,...fixtureSelection(s,f)}));
+ const players=team.players.map((player,index)=>{
+  const selected=selections.map(selection=>selection.xi.includes(index));
+  const rest=player.injury?.matchesRemaining?[]:selections.flatMap((selection,position)=>{
+   if(selection.issue||!selected[position])return [];
+   const option=reserveOptions(team,selection.xi,index).find(candidate=>candidate.valid&&candidate.sameRole);
+   return option?[{fixture:selection.fixture.id,reserve:option.player.name}]:[];
+  });
+  return {player,selected,appearances:selected.filter(Boolean).length,rest};
+ }).sort((a,b)=>b.appearances-a.appearances||(b.player.fatigue||0)-(a.player.fatigue||0));
+ return {selections,players};
+}
 export function setFixtureXI(s,fixtureId,xi){
  const f=s.fixtures.find(f=>f.id===fixtureId),team=s.teams[s.team];
  if(s.active||!f||f.result||![f.home,f.away].includes(s.team))throw Error('Choose one of your upcoming fixtures.');
@@ -196,9 +222,22 @@ export function setFixtureXI(s,fixtureId,xi){
  if(!validateXI({...team,xi}))throw Error('Select 11 players, including a keeper and five bowling options.');
  f.plannedXI=xi.map(index=>team.players[index].id);
 }
-export function startMatch(s,f,deferUserToss=false,pitchPrep='Balanced',training='balanced'){if(s.active) return;if(s.phase==='Pre-season')throw Error('Finish recruitment and begin the season first.');if(!f||f.result)throw Error('Choose an unplayed fixture.');const matchFormat=f.format||s.format||'T20';if((s.calendarMode?f.calendarRound:f.round)!==currentRound(s,f.competition||s.competition,matchFormat))throw Error(s.calendarMode?'Complete the earlier calendar matchday first.':'Finish the earlier matchday in this competition and format first.');const managed=[f.home,f.away].includes(s.team),selection=managed?fixtureSelection(s,f):null;if(selection?.issue)throw Error(selection.issue);for(const id of [f.home,f.away])if(!validateXI({...s.teams[id],xi:id===s.team?selection.xi:teamXI(s,id,matchFormat)}))throw Error('Select a valid XI with a keeper and five bowling options.');s.format=matchFormat;const teams=[f.home,f.away],practice=teams.includes(s.team)&&s.squadTraining?runSquadTraining(s,s.teams[s.team].players):[],lineups=matchLineups(s,teams,matchFormat),conditions=matchConditions(s,{...f,format:matchFormat},pitchPrep),toss=deferUserToss?null:(rng(s)<.5?f.home:f.away);if(selection?.planned)lineups[s.team]=[...selection.xi];s.active={format:matchFormat,competition:f.competition||s.competition,days:matchFormat==='FC'?((f.competition||s.competition)==='world'?5:4):null,training,fixture:f.id,home:f.home,away:f.away,toss,tossCall:null,tossDecision:deferUserToss?null:'bat',conditions,injuries:[],innings:[],result:null,superOver:0,players:matchPlayers(s,lineups,teams),lineups};for(const p of s.active.players[s.team]||[])if(practice.includes(p.id))p.confidence=Math.min(100,p.confidence+6);if(s.openingPlan?.fixture===f.id&&s.openingPlan.season===s.season)s.active.openingBowlers=[...s.openingPlan.bowlers];if(teams.includes(s.team)&&training!=='balanced'){for(const player of s.active.players[s.team]||[]){if(training==='recovery')player.fatigue=Math.max(0,(player.fatigue||0)-10);else if(['bat','bowl','field'].includes(training))player[training]=Math.min(99,(player[training]||0)+2);}}if(!deferUserToss)beginTossInnings(s,s.active.tossDecision);}
+export function startMatch(s,f,deferUserToss=false,pitchPrep='Balanced',training='balanced'){if(s.active) return;if(s.phase==='Pre-season')throw Error('Finish recruitment and begin the season first.');if(!f||f.result)throw Error('Choose an unplayed fixture.');const matchFormat=f.format||s.format||'T20';if((s.calendarMode?f.calendarRound:f.round)!==currentRound(s,f.competition||s.competition,matchFormat))throw Error(s.calendarMode?'Complete the earlier calendar matchday first.':'Finish the earlier matchday in this competition and format first.');const managed=[f.home,f.away].includes(s.team),selection=managed?fixtureSelection(s,f):null;if(selection?.issue)throw Error(selection.issue);for(const id of [f.home,f.away])if(!validateXI({...s.teams[id],xi:id===s.team?selection.xi:teamXI(s,id,matchFormat)}))throw Error('Select a valid XI with a keeper and five bowling options.');s.format=matchFormat;const teams=[f.home,f.away],practice=teams.includes(s.team)&&s.squadTraining?runSquadTraining(s,s.teams[s.team].players):[],lineups=matchLineups(s,teams,matchFormat),conditions=matchConditions(s,{...f,format:matchFormat},pitchPrep),toss=deferUserToss?null:(rng(s)<.5?f.home:f.away);if(selection?.planned)lineups[s.team]=[...selection.xi];s.active={format:matchFormat,competition:f.competition||s.competition,days:matchFormat==='FC'?((f.competition||s.competition)==='world'?5:4):null,training,fixture:f.id,home:f.home,away:f.away,toss,tossCall:null,tossDecision:deferUserToss?null:((toss===s.team?s.tossPreferences?.[matchFormat]:null)||'bat'),conditions,injuries:[],innings:[],result:null,superOver:0,players:matchPlayers(s,lineups,teams),lineups};for(const p of s.active.players[s.team]||[])if(practice.includes(p.id))p.confidence=Math.min(100,p.confidence+6);if(s.openingPlan?.fixture===f.id&&s.openingPlan.season===s.season)s.active.openingBowlers=[...s.openingPlan.bowlers];if(teams.includes(s.team)&&training!=='balanced'){for(const player of s.active.players[s.team]||[]){if(training==='recovery')player.fatigue=Math.max(0,(player.fatigue||0)-10);else if(['bat','bowl','field'].includes(training))player[training]=Math.min(99,(player[training]||0)+2);}}if(!deferUserToss)beginTossInnings(s,s.active.tossDecision);}
 export function chooseTossCall(s,call){const m=s.active;if(!m||m.toss!==null||m.tossDecision!==null||!['heads','tails'].includes(call))throw Error('Choose heads or tails before the toss.');const landed=rng(s)<.5?'heads':'tails';m.tossCall=call;m.coinResult=landed;m.toss=landed===call?s.team:(m.home===s.team?m.away:m.home);if(m.toss!==s.team){const pitch=m.conditions?.pitch,decision=pitch==='Green'||pitch==='Slow'?'bowl':'bat';beginTossInnings(s,decision);}return {won:m.toss===s.team,call,landed,decision:m.tossDecision};}
 function beginTossInnings(s,decision){const m=s.active;if(!m||m.innings.length||!['bat','bowl'].includes(decision))throw Error('Choose bat or bowl after winning the toss.');m.tossDecision=decision;const bat=decision==='bat'?m.toss:(m.toss===m.home?m.away:m.home);m.innings.push(newInnings(s,bat,bat===m.home?m.away:m.home));}
+export function setTossPreference(s,format,value){
+ if(s.active||!Object.hasOwn(FORMATS,format)||![null,'bat','bowl'].includes(value))throw Error('Choose a toss preference before the match.');
+ s.tossPreferences??={};
+ if(value===null)delete s.tossPreferences[format];
+ else s.tossPreferences[format]=value;
+}
+export function tossPlan(s,format,conditions={}){
+ const preference=s.tossPreferences?.[format]??null;
+ const movement=conditions.pitch==='Green'||['Overcast','Humid'].includes(conditions.weather);
+ const recommendation=movement?'bowl':conditions.pitch==='Dry'?'bat':null;
+ return {preference,recommendation,decision:preference||recommendation,
+  reason:movement?'Early movement can favour bowling first.':recommendation?'A dry pitch may be easier to bat on early.':null};
+}
 export function chooseTossDecision(s,decision){const m=s.active;if(!m||m.toss!==s.team||m.tossDecision!==null)throw Error('There is no toss decision waiting for your team.');beginTossInnings(s,decision);}
 export function setLeadership(s,captainId,viceCaptainId,format=s.viewFormat||s.format||'T20'){if(s.active)throw Error('Finish the current match before changing team leadership.');const t=s.teams[s.team],ids=new Set(t.players.map(p=>p.id));if(!ids.has(captainId)||!ids.has(viceCaptainId)||captainId===viceCaptainId)throw Error('Choose two different players from your squad.');if(s.formatMode==='ALL'){const squad=formatSquad(s,s.team,format);squad.captain=captainId;squad.viceCaptain=viceCaptainId;}else{t.captain=captainId;t.viceCaptain=viceCaptainId;}}
 export function setFormatXI(s,format,xi){if(s.active)throw Error('Finish the current match before changing your XI.');const t=s.teams[s.team];if(!Array.isArray(xi)||!validateXI({...t,xi}))throw Error('Keep a wicketkeeper and at least five bowling options in your XI.');if(s.formatMode==='ALL')formatSquad(s,s.team,format).xi=[...xi];else t.xi=[...xi];}
@@ -349,9 +388,16 @@ export function queueBowler(s,pos){
   selectBowler(s,pos);
  }else i.queuedBowler=pos;
 }
+function underChasePressure(s,inning){
+ if(s.format==='FC'||inning.bat!==s.team||!inning.target||inning.balls<12)return false;
+ const chase=chaseForecast(inning);
+ const threshold=s.format==='ODI'?7:9;
+ return !!chase&&chase.requiredRate>=threshold&&chase.requiredRate-chase.currentRate>=2;
+}
 export function playUntil(s,stop){
  const match=s.active,inning=match?.innings.at(-1);
  if(!inning||match.result||!['wicket','drinks','session'].includes(stop))return;
+ let previousPhase=matchPhase(s,inning),pressure=underChasePressure(s,inning);
  const startWickets=inning.wickets;
  const interval=s.format==='FC'?(stop==='session'?180:90):s.format==='ODI'?90:60;
  const initial=stop==='session'?matchBalls(match):inning.balls;
@@ -360,9 +406,22 @@ export function playUntil(s,stop){
   const injuries=match.injuries?.length||0;
   step(s);
   const balls=stop==='session'?matchBalls(match):inning.balls;
-  if(match.result||match.innings.at(-1)!==inning||(match.injuries?.length||0)>injuries)return;
+  if(match.result||match.innings.at(-1)!==inning)return;
+  const phase=matchPhase(s,inning),nextPressure=underChasePressure(s,inning);
+  const phasePlan=s.phaseTactics?.[inning.format||s.format]?.[phase];
+  const boundary=inning.balls%6===0&&!inning.overDeliveries;
+  const bowler=match.players?.[inning.bowl]?.[inning.lastBowler];
+  let pause;
+  if((match.injuries?.length||0)>injuries)pause='A player was injured. Review the lineup on the field.';
+  else if(!match.spectator&&boundary&&inning.bowl===s.team&&bowler&&inning.bowling[inning.lastBowler].balls===bowlerLimit(s,inning)){
+   pause=bowler.name+' has reached their bowling limit. Choose another bowler.';
+  }else if(!match.spectator&&phase!==previousPhase&&Object.keys(phasePlan||{}).length)pause=phase+' has started. Review the saved phase plan.';
+  else if(!match.spectator&&nextPressure&&!pressure)pause='The required rate has risen. Review batting aggression.';
+  else if(s.format==='FC'&&inning.bowl===s.team&&inning.ball?.age>=480&&boundary)pause='The new ball is available.';
+  if(pause){match.quickPlayPause=pause;return;}
   if(stop==='wicket'?inning.wickets>startWickets:balls>=target)return;
-  if(s.format==='FC'&&inning.bowl===s.team&&inning.ball?.age>=480&&inning.balls%6===0&&!inning.overDeliveries)return;
+  previousPhase=phase;
+  pressure=nextPressure;
  }
 }
 export function eligibleBowlers(s){const i=s.active?.innings.at(-1);if(!i||i.done)return [];const lineup=s.active.lineups?.[i.bowl]||s.teams[i.bowl].xi;const prev=i.lastBowler;return lineup.map((id,pos)=>({id,pos,player:s.active.players?.[i.bowl]?.[pos]||s.teams[i.bowl].players[id]})).filter(x=>(x.player.role==='Bowler'||x.player.role==='All-rounder')&&!x.player.injury?.inMatch&&i.bowling[x.pos].balls<bowlerLimit(s,i)&&x.pos!==prev);}
@@ -466,7 +525,7 @@ export function delivery(s,i,bp){const m=s.active,batting=s.teams[i.bat],bowling
  }
  return {...e,bowler:bp,dl:lineIndex*4+lengthIndex,tactics:{batting:bt,bowling:bw,fielding:ft}};
 }
-export function step(s){const m=s.active;if(!m||m.result)return;const i=m.innings.at(-1);if(s.format==='FC'&&(i.bowl!==s.team||m.autoManageBall)&&i.ball?.age>=480&&i.balls%6===0&&!i.overDeliveries){i.ball.age=0;i.ball.changes++;i.pendingNote='The fielding captain takes the new ball after 80 overs.';}let bp=i.selectedBowler;
+export function step(s){const m=s.active;if(!m||m.result)return;delete m.quickPlayPause;const i=m.innings.at(-1);if(s.format==='FC'&&(i.bowl!==s.team||m.autoManageBall)&&i.ball?.age>=480&&i.balls%6===0&&!i.overDeliveries){i.ball.age=0;i.ball.changes++;i.pendingNote='The fielding captain takes the new ball after 80 overs.';}let bp=i.selectedBowler;
  if(bp===undefined){const options=eligibleBowlers(s).sort((a,b)=>i.bowling[a.pos].balls-i.bowling[b.pos].balls||b.player.bowl-a.player.bowl);const opening=i.bowl===s.team&&i.limit!==6&&m.innings.find(entry=>entry.bowl===s.team)===i?m.openingBowlers?.[Math.floor(i.balls/6)]:null;bp=(options.find(option=>option.pos===i.queuedBowler)||(opening&&options.find(option=>option.player.id===opening))||options[0])?.pos;delete i.queuedBowler;if(bp===undefined)throw Error('No eligible bowler.');i.selectedBowler=bp;}
  const priorWickets=i.wickets,batterPos=i.striker,e=delivery(s,i,bp);e.bowlingEnd??=i.bowlingEnd||'top';const legal=e.type!=='wd'&&e.type!=='nb';applyBall(i,e);
  if(i.bowl===s.team&&!m.spectator){
@@ -515,7 +574,7 @@ export function settleInnings(s){const m=s.active,i=m.innings.at(-1);if(!i.done|
 }
 export function declareInnings(s){const m=s.active,i=m?.innings.at(-1);if(s.format!=='FC'||!i||m.result||i.done||i.bat!==s.team)throw Error('Declare only when your club is batting in a live first-class match.');i.declared=true;i.done=true;settleInnings(s);}
 export function nextSession(s){const m=s.active;if(!m||m.result)return;const stop=Math.min((m.days||(m.competition==='world'?5:4))*540,(Math.floor(matchBalls(m)/180)+1)*180);let guard=0;m.autoManageBall=true;try{while(!m.result&&matchBalls(m)<stop&&guard++<3000)step(s);}finally{m.autoManageBall=false;}}
-export function finish(s){if(s.active?.toss===null&&s.active?.tossDecision===null)chooseTossCall(s,rng(s)<.5?'heads':'tails');if(s.active?.tossDecision===null)beginTossInnings(s,s.active.conditions?.pitch==='Green'||s.active.conditions?.pitch==='Slow'?'bowl':'bat');const m=s.active;m.autoManageBall=true;let n=0;while(!m.result&&n++<10000)step(s);m.autoManageBall=false;if(!m.result)throw Error('Match exceeded safety limit');}
+export function finish(s){if(s.active?.toss===null&&s.active?.tossDecision===null)chooseTossCall(s,rng(s)<.5?'heads':'tails');if(s.active?.tossDecision===null)beginTossInnings(s,s.tossPreferences?.[s.active.format||s.format]||(['Green','Slow'].includes(s.active.conditions?.pitch)?'bowl':'bat'));const m=s.active;m.autoManageBall=true;let n=0;while(!m.result&&n++<10000)step(s);m.autoManageBall=false;if(!m.result)throw Error('Match exceeded safety limit');}
 export function simulateOtherTeams(s){if(s.active)return s.fixtures[s.active.fixture];const f=s.fixtures.find(f=>!f.result&&f.home!==s.team&&f.away!==s.team&&(s.calendarMode?f.calendarRound===currentRound(s,f.competition||s.competition):f.round===currentRound(s,f.competition||s.competition)));if(!f)return null;startMatch(s,f);finish(s);commit(s);return f;}
 export function table(s,competition=s.competition==='combined'?(s.viewCompetition||careerCompetition(s)):careerCompetition(s),format=s.formatMode==='ALL'?(s.viewFormat||'T20'):s.format,division=gradeDivision(s)){const fc=format==='FC',quota=(FORMATS[format]?.overs||0)*6,teams=s.customTournament?s.customTournament.teamIds.map(id=>s.teams[id]):s.competition==='combined'?s.teams.filter(t=>t.competition===competition):s.gradePremier&&division?s.teams.filter(t=>gradeDivision(s,t.id)===division):s.teams;return teams.map(t=>{let p=0,w=0,ties=0,draws=0,rf=0,ra=0,bf=0,ba=0,wf=0,wa=0;
  s.fixtures.filter(f=>f.result&&f.stage==='League'&&(f.competition||s.competition)===competition&&(s.formatMode!=='ALL'||(f.format||'T20')===format)&&(f.home===t.id||f.away===t.id)).forEach(f=>{p++;if(f.winner===t.id)w++;if(f.winner===null){if(f.kind==='draw')draws++;else ties++;}
@@ -544,6 +603,30 @@ export function toggleRecruitWatch(s,id){
  if(s.recruitWatch[id])delete s.recruitWatch[id];
  else s.recruitWatch[id]=[];
 }
+export function shortlistRecruit(s,id){
+ if(s.active)throw Error('Finish the match before changing the shortlist.');
+ s.recruitShortlist??=[];
+ if(s.recruitShortlist.includes(id)){
+  s.recruitShortlist=s.recruitShortlist.filter(candidate=>candidate!==id);
+  return;
+ }
+ const player=s.freeAgents.find(p=>p.id===id)||s.teams.filter(t=>t.id!==s.team).flatMap(t=>t.players).find(p=>p.id===id&&p.listed);
+ if(!player)throw Error('Choose an available recruit.');
+ if(!s.recruitWatch?.[id])toggleRecruitWatch(s,id);
+ s.recruitShortlist.push(id);
+}
+function squadRoleNeeds(players){
+ return [
+  ['Wicketkeeper',players.filter(p=>p.role==='Keeper').length,2],
+  ['Bowling option',players.filter(isBowler).length,6],
+  ['Specialist batter',players.filter(p=>p.role==='Batter').length,4]
+ ].filter(([,count,target])=>count<target);
+}
+export function recruitCover(player,players){
+ const needs=squadRoleNeeds(players);
+ const roles=[player.role==='Keeper'?'Wicketkeeper':null,isBowler(player)?'Bowling option':null,player.role==='Batter'?'Specialist batter':null];
+ return needs.filter(([role])=>roles.includes(role)).map(([role,count,target])=>role+' cover · '+count+'/'+target);
+}
 export function scoutingReport(s,player){
  const observations=s.recruitWatch?.[player.id]||[];
  const spread=Math.max(0,12-observations.length*3);
@@ -568,7 +651,7 @@ function observeRecruits(s,fixture){
   }
  }
 }
-export function commit(s){const m=s.active;if(!m?.result)return;const f=s.fixtures[m.fixture];m.innings.forEach(i=>{i.lineups=m.lineups;i.players={[i.bat]:m.players[i.bat],[i.bowl]:m.players[i.bowl]};i.log=i.log.slice(0,30);delete i.highlightOverStart;delete i.lastBowledAt;delete i.queuedBowler;});for(const id of [m.home,m.away]){const squad=s.teams[id],xi=m.lineups?.[id]||squad.xi,extraRecovery=id===s.team?physioRecovery(squad):0;for(let n=0;n<squad.players.length;n++){const p=squad.players[n],position=xi.indexOf(n),live=position>=0?m.players?.[id]?.[position]:null;p.fatigue=Math.max(0,Math.round((live?.fatigue??p.fatigue??0)-(position>=0?12:24)));if(position>=0&&p.injury?.matchesRemaining){p.injury.matchesRemaining-=1+extraRecovery;if(p.injury.matchesRemaining<=0)delete p.injury;}}}for(const event of m.injuries||[]){const p=s.teams[event.team]?.players.find(p=>p.id===event.id);if(p)p.injury={type:event.type,matchesRemaining:event.team===s.team?Math.max(1,event.matches-physioRecovery(s.teams[event.team])):event.matches,severity:.16};}Object.assign(f,{result:m.result,winner:m.winner,innings:m.innings,lineups:m.lineups,kind:m.kind,advancer:m.advancer??null,format:m.format||s.format||"T20",toss:m.toss,tossDecision:m.tossDecision,conditions:m.conditions});delete f.plannedXI;observeRecruits(s,f);rankResult(s,f);s.active=null;advance(s);if(s.formatMode==='ALL'){if(s.calendarMode){const next=nextCalendarFixture(s);if(next){s.format=next.format||'T20';s.viewFormat=s.format;}}else s.format=s.viewFormat||'T20';}}
+export function commit(s){const m=s.active;if(!m?.result)return;const f=s.fixtures[m.fixture];m.innings.forEach(i=>{i.lineups=m.lineups;i.players={[i.bat]:m.players[i.bat],[i.bowl]:m.players[i.bowl]};i.log=i.log.slice(0,30);delete i.highlightOverStart;delete i.lastBowledAt;delete i.queuedBowler;});for(const id of [m.home,m.away]){const squad=s.teams[id],xi=m.lineups?.[id]||squad.xi,extraRecovery=id===s.team?physioRecovery(squad):0;for(let n=0;n<squad.players.length;n++){const p=squad.players[n],position=xi.indexOf(n),live=position>=0?m.players?.[id]?.[position]:null;p.fatigue=Math.max(0,Math.round((live?.fatigue??p.fatigue??0)-(position>=0?12:24)));if(position>=0&&p.injury?.matchesRemaining){p.injury.matchesRemaining-=1+extraRecovery;if(p.injury.matchesRemaining<=0)delete p.injury;}}}for(const event of m.injuries||[]){const p=s.teams[event.team]?.players.find(p=>p.id===event.id);if(p)p.injury={type:event.type,matchesRemaining:event.team===s.team?Math.max(1,event.matches-physioRecovery(s.teams[event.team])):event.matches,severity:.16};}Object.assign(f,{result:m.result,winner:m.winner,innings:m.innings,lineups:m.lineups,kind:m.kind,advancer:m.advancer??null,format:m.format||s.format||"T20",toss:m.toss,tossDecision:m.tossDecision,conditions:m.conditions});delete f.plannedXI;if(f.home===s.team||f.away===s.team)recordPlayerGoalAppearances(s,m);observeRecruits(s,f);rankResult(s,f);s.active=null;advance(s);if(s.formatMode==='ALL'){if(s.calendarMode){const next=nextCalendarFixture(s);if(next){s.format=next.format||'T20';s.viewFormat=s.format;}}else s.format=s.viewFormat||'T20';}}
  function advance(s){if(s.gradePremier){advanceGrade(s);return;}if(s.formatMode==='ALL'){advanceAllFormats(s);return;}const keys=competitionKeys(s);for(const competition of keys){const fixtures=s.fixtures.filter(f=>(f.competition||s.competition)===competition);if(fixtures.some(f=>!f.result))continue;if(s.competition==='combined'&&Number.isInteger(s.champions?.[competition]))continue;const teams=s.customTournament?s.customTournament.teamIds.map(id=>s.teams[id]):s.competition==='combined'?s.teams.filter(t=>t.competition===competition):s.teams,leagueCount=teams.length*(teams.length-1)/2*(s.customTournament?.rounds||1),semiRound=teams.length,add=(home,away,stage,round)=>s.fixtures.push({id:s.fixtures.length,home,away,stage,round,competition});
   if(fixtures.length===leagueCount){const t=table(s,competition);add(t[0].id,t[3].id,'Semi-final',semiRound);add(t[1].id,t[2].id,'Semi-final',semiRound);}
   else if(fixtures.length===leagueCount+2){const semis=fixtures.slice(leagueCount);add(semis[0].advancer??semis[0].winner,semis[1].advancer??semis[1].winner,'Final',semiRound+1);}
@@ -709,6 +792,42 @@ function gradeSeasonReview(s,summary){
  s.gradePremier=s.gradePremier.map(id=>id===relegated.id?promoted.id:id);
 }
 function seasonFixtures(s,season){if(s.gradePremier)return gradeFixtures(s,season);if(s.customTournament){const ids=s.customTournament.teamIds,n=ids.length,base=makeFixtures(season,n),fixtures=[];for(let leg=0;leg<s.customTournament.rounds;leg++)for(const f of base)fixtures.push({...f,id:fixtures.length,round:f.round+leg*(n-1),home:ids[leg%2?f.away:f.home],away:ids[leg%2?f.home:f.away],competition:s.competition,format:s.customTournament.format});return fixtures;}const result=[];let offset=0;for(const key of competitionKeys(s)){const teams=s.competition==='combined'?s.teams.filter(t=>t.competition===key):s.teams,base=teams[0].id,formats=careerFormats(s,key);for(let formatIndex=0;formatIndex<formats.length;formatIndex++){const format=formats[formatIndex];result.push(...makeFixtures(season,teams.length).map(f=>({...f,id:f.id+offset,home:f.home+base,away:f.away+base,competition:key,...(s.formatMode==='ALL'?{format}:{}),...(s.calendarMode?{calendarRound:(f.round-1)*formats.length+formatIndex+1,calendarMonth:calendarMonth(f.round,formatIndex,formats.length,teams.length-1),...(key==='world'?{tournament:format==='FC'?'World Test Championship':format==='ODI'?'Cricket World Cup':'T20 World Cup'}:{})}:{})})));offset=result.length;}}if(s.calendarMode){result.sort((a,b)=>a.competition.localeCompare(b.competition)||a.calendarRound-b.calendarRound);result.forEach((f,id)=>f.id=id);}return result;}
+export const PLAYER_GOALS={
+ regular:'Play in at least half the club’s matches',
+ bat:'Improve batting by 2',
+ bowl:'Improve bowling by 2',
+ field:'Improve fielding by 2',
+ workload:'Finish at least 75% of appearances below 60% fatigue'
+};
+export function setPlayerGoal(s,id,kind){
+ const player=s.teams[s.team].players.find(p=>p.id===id);
+ if(s.active||s.phase!=='Pre-season'||!player)throw Error('Set goals for your squad during pre-season.');
+ if(kind!==null&&!Object.hasOwn(PLAYER_GOALS,kind))throw Error('Choose a player goal.');
+ if(kind&&DEVELOPMENT_FOCUSES.includes(kind)&&player.potential[kind]-player[kind]<2)throw Error('This player is too close to their potential for that goal.');
+ s.playerGoals??={};
+ if(kind===null)delete s.playerGoals[id];
+ else s.playerGoals[id]={name:player.name,kind,baseline:player[kind]??0,appearances:0,manageable:0};
+}
+function recordPlayerGoalAppearances(s,match){
+ if(!s.playerGoals)return;
+ for(const player of match.players?.[s.team]||[]){
+  const goal=s.playerGoals[player.id];
+  if(!goal)continue;
+  goal.appearances++;
+  if((player.fatigue||0)<60)goal.manageable++;
+ }
+}
+export function playerGoalProgress(s,completed=null){
+ const matches=completed??s.fixtures.filter(f=>f.result&&[f.home,f.away].includes(s.team)).length;
+ return Object.entries(s.playerGoals||{}).map(([id,goal])=>{
+  const player=s.teams[s.team].players.find(p=>p.id===id);
+  let progress,target;
+  if(goal.kind==='regular'){progress=goal.appearances;target=Math.max(1,Math.ceil(matches/2));}
+  else if(goal.kind==='workload'){progress=goal.manageable;target=Math.max(1,Math.ceil(goal.appearances*.75));}
+  else{progress=player?player[goal.kind]-goal.baseline:0;target=2;}
+  return {id,name:goal.name,label:PLAYER_GOALS[goal.kind],progress,target,complete:progress>=target,available:!!player};
+ });
+}
 export function seasonSquadReview(s){
  const fixtures=s.fixtures.filter(f=>f.result&&[f.home,f.away].includes(s.team));
  const team=s.teams[s.team],baseline=s.objectives?.developmentStart||{};
@@ -719,17 +838,13 @@ export function seasonSquadReview(s){
   return {id:p.id,name:p.name,role:p.role,appearances,improvement};
  });
  const underContract=team.players.filter(p=>p.contract?.expires>s.season);
- const gaps=[
-  ['Wicketkeepers',underContract.filter(p=>p.role==='Keeper').length,2],
-  ['Bowling options',underContract.filter(isBowler).length,6],
-  ['Specialist batters',underContract.filter(p=>p.role==='Batter').length,4]
- ].filter(([,count,target])=>count<target);
+ const gaps=squadRoleNeeds(underContract);
  return {matches:fixtures.length,players,gaps};
 }
 export function nextSeason(s){if(s.active||!seasonComplete(s)||s.fixtures.some(f=>!f.result))throw Error('Complete every format final before starting the next season.');
  if(s.competition==='state'){s.coachingPath??={stateSeasons:0,titles:0,internationalRole:false};s.coachingPath.stateSeasons++;if(s.champion===s.team||Object.values(s.champions||{}).includes(s.team))s.coachingPath.titles++;if(s.coachingPath.titles>=1&&s.coachingPath.stateSeasons>=2)s.coachingPath.internationalRole=true;}if(s.competition==='combined'&&!seasonComplete(s))throw Error('Finish every included domestic competition before continuing.');const summary={season:s.season,format:s.formatMode==='ALL'?'ALL':s.format,...(s.formatMode==='ALL'?{formatMode:'ALL'}:{}),champion:s.competition==='combined'||s.formatMode==='ALL'?{...s.champions}:s.champion,table:s.competition==='combined'?competitionKeys(s).map(key=>({competition:key,rows:table(s,key).map(({id,name,short,p,w,l,ties,draws,pts,nrr,quotient})=>({id,name,short,p,w,l,ties,draws,pts,nrr,quotient}))})):table(s).map(({id,name,short,p,w,l,ties,draws,pts,nrr,quotient})=>({id,name,short,p,w,l,ties,draws,pts,nrr,quotient})),...(s.formatMode==='ALL'?{formatTables:competitionKeys(s).flatMap(c=>careerFormats(s,c).map(format=>({competition:c,format,rows:table(s,c,format).map(({id,name,short,p,w,l,ties,draws,pts,nrr,quotient})=>({id,name,short,p,w,l,ties,draws,pts,nrr,quotient}))})))}:{}),stats:leaders(s),...(s.formatMode==='ALL'?{formatStats:Object.fromEntries(careerFormats(s).map(format=>[format,leaders(s,format)]))}:{}),fixtures:JSON.parse(JSON.stringify(s.fixtures))};
  for(const f of summary.fixtures)for(const i of f.innings)i.log=[];
- summary.awards=seasonAwards(summary.stats);summary.milestones=seasonMilestones(s,summary.stats);if(s.competition!=='world'){const comp=s.teams[s.team]?.competition||s.competition,format=s.formatMode==='ALL'?(s.viewFormat||'T20'):s.format;settleClubSeason(s,summary,table(s,comp,format));}const retirements=developSeason(s,summary.stats);summary.retirements=retirements;summary.squadReview=seasonSquadReview(s);reviewObjectives(s,summary);if(s.competition==='grade')gradeSeasonReview(s,summary);s.history.push(summary);s.season++;if(s.competition==='world')expandWorldTeams(s);s.champion=null;if(s.competition==='combined'||s.formatMode==='ALL')s.champions={};else delete s.champions;s.round=1;s.phase='Pre-season';s.fixtures=seasonFixtures(s,s.season);if(s.calendarMode){const next=nextCalendarFixture(s);if(next){s.format=next.format||'T20';s.viewFormat=s.format;}}if(s.competition==='world'){for(const t of s.teams)for(const p of t.players)p.contract.expires=s.season+2;s.phase='Season';startObjectives(s);}else expireContracts(s);
+ summary.awards=seasonAwards(summary.stats);summary.milestones=seasonMilestones(s,summary.stats);if(s.competition!=='world'){const comp=s.teams[s.team]?.competition||s.competition,format=s.formatMode==='ALL'?(s.viewFormat||'T20'):s.format;settleClubSeason(s,summary,table(s,comp,format));}const retirements=developSeason(s,summary.stats);summary.retirements=retirements;summary.squadReview=seasonSquadReview(s);if(s.playerGoals){summary.playerGoals=playerGoalProgress(s,summary.squadReview.matches);delete s.playerGoals;}reviewObjectives(s,summary);if(s.competition==='grade')gradeSeasonReview(s,summary);s.history.push(summary);s.season++;if(s.competition==='world')expandWorldTeams(s);s.champion=null;if(s.competition==='combined'||s.formatMode==='ALL')s.champions={};else delete s.champions;s.round=1;s.phase='Pre-season';s.fixtures=seasonFixtures(s,s.season);if(s.calendarMode){const next=nextCalendarFixture(s);if(next){s.format=next.format||'T20';s.viewFormat=s.format;}}if(s.competition==='world'){for(const t of s.teams)for(const p of t.players)p.contract.expires=s.season+2;s.phase='Season';startObjectives(s);}else expireContracts(s);
  for(const t of s.teams)if(t.id!==s.team)for(const p of t.players)p.listed=!t.xi.some(n=>t.players[n].id===p.id);
 }
 export function encode(s){s.version=9;setupDevelopment(s);alignLegacyRatings(s);if(s.formatMode==='ALL')initializeFormatSquads(s);return JSON.stringify({format:'cricket-empire',version:9,career:s});}
