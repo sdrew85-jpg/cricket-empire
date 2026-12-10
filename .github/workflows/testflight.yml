@@ -194,9 +194,6 @@ jobs:
             --apiKey "$APP_STORE_CONNECT_API_KEY_ID" \
             --apiIssuer "$APP_STORE_CONNECT_ISSUER_ID" \
             --output-format xml
-          - game-tests
-          branches:
-            only: main
       - uses: actions/upload-artifact@v4
         with:
           name: Cricket-Empire-IPA
