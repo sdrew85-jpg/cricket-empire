@@ -1,6 +1,12 @@
-# Cricket Empire v0.13.0
+# Cricket Empire v0.14.0
 
 ## TestFlight notes
+
+- Save during play and reopen the career. Check the score, queued bowler, individual batter instructions, and open match panels.
+- Set separate bowling plans for the batters at each end. During a chase, check the next block target, remaining batting order, and run rate.
+- Review injured players and cover on Matchday. Compare succession options under Contracts and review tactical decisions in a completed scorecard.
+
+### Earlier TestFlight notes
 
 - Save toss preferences by format. Replace a batter or bowler and review the remaining cover before confirming the XI.
 - Use quick play to reach a phase change, bowling limit, or rising chase pressure.

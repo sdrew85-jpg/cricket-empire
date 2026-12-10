@@ -31,6 +31,12 @@
 - [x] Compare the next four XIs and see where a same-role reserve could cover.
 - [x] Shortlist recruits by role, compare reports and wages, and see which gaps they fill.
 - [x] Set individual goals in pre-season and review them at season end.
+- [x] Resume saved matches at the score with saved controls and instructions.
+- [x] Set separate line and length plans for both batters in a partnership.
+- [x] See chase targets for the next block of balls and who is still to bat.
+- [x] Estimate injury returns, flag affected fixtures, and find same-role cover.
+- [x] Review succession candidates from the academy, reserves, and market.
+- [x] Review XI changes and the outcomes after tactical and bowling decisions.
 
 ## Add ideas for a later update
 
