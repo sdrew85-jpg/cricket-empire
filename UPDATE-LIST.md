@@ -37,6 +37,12 @@
 - [x] Estimate injury returns, flag affected fixtures, and find same-role cover.
 - [x] Review succession candidates from the academy, reserves, and market.
 - [x] Review XI changes and the outcomes after tactical and bowling decisions.
+- [x] Reconcile scorecard totals and switch innings in one tap.
+- [x] Open XI selection by default and keep the toss action in reach.
+- [x] Trim repeated match instructions and labels.
+- [x] Group live scores, batting figures, and the chase with fixed delivery and scorecard controls.
+- [x] Fade in the equal-size Bluegum Interactive and Cricket Empire logos on startup.
+- [x] Remove the flag-like stadium overlays.
 
 ## Add ideas for a later update
 

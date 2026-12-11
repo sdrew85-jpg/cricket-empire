@@ -297,6 +297,20 @@ export function setOpeningBowler(s,fixtureId,slot,id){
  bowlers[slot]=id;
 }
 export function selectionInsight(s,teamId,playerId,format=s.viewFormat||s.format||'T20'){const t=s.teams[teamId],ranked=selectionScores(s,teamId,format),index=t.players.findIndex(p=>p.id===playerId),p=t.players[index],xi=teamXI(s,teamId,format),suggested=suggestedXI(s,teamId,format),form=ranked[index]?.form;if(!p)return null;const selected=xi.includes(index),recommended=suggested.includes(index),reason=p.role==='Keeper'?'wicketkeeper cover':isBowler(p)?'bowling depth':'batting depth';return {selected,recommended,reason,form};}
+export function inningsScoreTotals(innings){
+ const sum=(lines,key)=>(lines||[]).reduce((total,line)=>total+(line?.[key]||0),0);
+ const extras={b:0,lb:0,wd:0,nb:0,...innings.extras};
+ const extraRuns=extras.b+extras.lb+extras.wd+extras.nb;
+ const batterRuns=sum(innings.batting,'runs');
+ const bowlerRuns=sum(innings.bowling,'runs');
+ const bowlerBalls=sum(innings.bowling,'balls');
+ const bowlerWickets=sum(innings.bowling,'wickets');
+ const runOuts=(innings.batting||[]).filter(line=>line?.out==='run out').length;
+ const bothFigures=innings.batting?.length>0&&innings.bowling?.length>0;
+ const reconciled=bothFigures&&batterRuns+extraRuns===innings.runs&&bowlerRuns+extras.b+extras.lb===innings.runs&&
+   bowlerBalls===innings.balls&&bowlerWickets+runOuts===innings.wickets;
+ return {extras,extraRuns,batterRuns,bowlerRuns,bowlerBalls,bowlerWickets,runOuts,bothFigures,reconciled};
+}
 export function applyBall(i,e){if(i.done)return;const bowler=e.bowler??(6+Math.floor(i.balls/6)%5),b=i.batting[i.striker],bo=i.bowling[bowler];const wide=e.type==='wd',nb=e.type==='nb',legal=!wide&&!nb,extra=e.type==='b'||e.type==='lb';let r=e.runs||0; i.fielding??=Array.from({length:11},()=>({catches:0,runouts:0,saved:0,drops:0}));i.ball??={type:i.format==='FC'?'red':'white',age:0,changes:0};
  // Only completed runs before a winning single count; boundary allowances stand.
  if(i.target&&r<4&&i.runs+r+(wide||nb?1:0)>=i.target)r=Math.max(0,i.target-i.runs-(wide||nb?1:0));

@@ -1,6 +1,6 @@
 # Apple TestFlight setup
 
-This guide takes Cricket Empire from GitHub to an iPhone build in internal TestFlight. The app is set to version **0.14.0** and bundle ID **`com.cricketempire.game`**.
+This guide takes Cricket Empire from GitHub to an iPhone build in internal TestFlight. The app is set to version **0.15.0** and bundle ID **`com.cricketempire.game`**.
 
 ## 1. Join Apple Developer Program
 

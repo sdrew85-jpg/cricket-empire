@@ -1,6 +1,13 @@
-# Cricket Empire v0.14.0
+# Cricket Empire v0.15.0
 
 ## TestFlight notes
+
+- Launch the app and check that the Bluegum Interactive and Cricket Empire logos fade in together.
+- Open Match Setup, adjust the XI, and go to the toss from the bottom action bar.
+- In Match Centre, use Next Ball, Next Over, and Scorecard. Switch innings and return to the live match.
+- Check how batting runs, extras, bowling totals, and run-outs are displayed on a completed scorecard.
+
+### Earlier TestFlight notes
 
 - Save during play and reopen the career. Check the score, queued bowler, individual batter instructions, and open match panels.
 - Set separate bowling plans for the batters at each end. During a chase, check the next block target, remaining batting order, and run rate.
