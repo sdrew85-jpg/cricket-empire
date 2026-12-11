@@ -43,6 +43,8 @@
 - [x] Group live scores, batting figures, and the chase with fixed delivery and scorecard controls.
 - [x] Fade in the equal-size Bluegum Interactive and Cricket Empire logos on startup.
 - [x] Remove the flag-like stadium overlays.
+- [x] Keep the toss, live match controls, and result on fixed screens with no scrolling.
+- [x] Show the live score, chase, batters and recent deliveries in a broadcast-style strip.
 
 ## Add ideas for a later update
 

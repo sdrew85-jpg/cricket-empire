@@ -1,6 +1,12 @@
-# Cricket Empire v0.15.0
+# Cricket Empire v0.16.0
 
 ## TestFlight notes
+
+- Play through the toss, live match, and result on the fixed Match Centre screens.
+- Check the broadcast score strip for both batters, the run rate, chase target, and recent deliveries.
+- Switch between play, tactics, fielding, and commentary. Open the scorecard and return to the match.
+
+### Earlier TestFlight notes
 
 - Launch the app and check that the Bluegum Interactive and Cricket Empire logos fade in together.
 - Open Match Setup, adjust the XI, and go to the toss from the bottom action bar.
